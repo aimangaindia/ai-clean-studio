@@ -170,7 +170,7 @@
     <div class="grid2 modes">
       <label class="mode-card card glass"><input type="radio" name="mode" value="restoration" checked>
         <span class="mc-t">Mode 1 · AI Restoration</span>
-        <span class="small muted">Reconstruct the selected region from its surroundings and preserve the original dimensions. Uses a neural model when one is configured, otherwise classical inpainting.</span></label>
+        <span class="small muted">Reconstruct the selected region from its surroundings and preserve the original dimensions. Uses classical (non-neural) inpainting that runs in your browser.</span></label>
       <label class="mode-card card glass"><input type="radio" name="mode" value="camouflage">
         <span class="mc-t">Mode 2 · AI Camouflage</span>
         <span class="small muted">Restoration plus blending: match colour and grain to the neighbourhood and soften the seam so the fix does not stand out.</span></label>
@@ -301,9 +301,9 @@
   <div class="wrap">
     <h2 id="howH">How it works</h2>
     <ol class="steps">
-      <li><b>Upload</b><span>Files are checked by type, signature and size, then stored under a random ID.</span></li>
+      <li><b>Upload</b><span>Files are checked by type, signature and size, then opened inside your browser. Nothing is uploaded.</span></li>
       <li><b>Select</b><span>Brush, box, outline or polygon the overlay — or accept detected candidates. The mask is the only area the engine may change.</span></li>
-      <li><b>Reconstruct</b><span>A padded crop around the mask goes to the engine (neural if configured, otherwise classical). Everything outside the mask stays byte-for-byte the same.</span></li>
+      <li><b>Reconstruct</b><span>A padded crop around the mask goes to the engine (classical inpainting). Everything outside the mask stays byte-for-byte the same.</span></li>
       <li><b>Blend &amp; export</b><span>Optional colour/grain matching and edge blending, then PNG/JPG/WEBP or, for video, an in-browser re-recording with your audio.</span></li>
     </ol>
     <div class="card glass note-card">
@@ -319,7 +319,7 @@
     <h2 id="privH">Privacy &amp; security</h2>
     <div class="grid3">
       <div class="card glass"><h3>Retention</h3><p class="small">There is no server and no storage: files exist only in this browser tab, and disappear when you delete them or close the tab.</p></div>
-      <div class="card glass"><h3>Validation</h3><p class="small">Size limits, extension <em>and</em> file-signature checks, unguessable IDs, safe paths, rate limiting, processing timeouts. Uploaded files are never executed.</p></div>
+      <div class="card glass"><h3>Validation</h3><p class="small">Size limits, extension <em>and</em> file-signature checks, a full decode check and processing timeouts. Files are only decoded, never executed.</p></div>
       <div class="card glass"><h3>Your data</h3><p class="small">All processing happens in your browser. Nothing is uploaded, there are no API keys, and no network requests are made with your media.</p></div>
     </div>
   </div>
@@ -331,11 +331,11 @@
     <h2 id="faqH">FAQ</h2>
     <details><summary>Can I use this on anything?</summary><p>Only on content you own or are authorised to edit. The tool asks you to confirm this before every job.</p></details>
     <details><summary>Will it remove invisible watermarks or provenance data?</summary><p>No, and it does not try to. It only reconstructs visible pixels in a region you pick. It does not remove, forge or bypass embedded provenance or authenticity credentials, and editing pixels naturally invalidates credentials tied to the original.</p></details>
-    <details><summary>Why does my result look smeared?</summary><p>Without a neural model the engine is classical diffusion inpainting, which cannot create texture. Configure a neural engine (see README), shrink the selection, or use Camouflage mode's grain and colour matching.</p></details>
+    <details><summary>Why does my result look smeared?</summary><p>Without a neural model the engine is classical diffusion inpainting, which cannot create texture. Shrink the selection, try the Patch engine for textured areas, or use Camouflage mode's grain and colour matching. This edition has no neural model.</p></details>
     <details><summary>Does Quality: Maximum always look better?</summary><p>Only if the engine has parameters that scale. For classical engines it only widens the search radius and mask margin (the panel under Quality tells you exactly what it does). For neural engines it raises the processing resolution.</p></details>
     <details><summary>How good is video removal?</summary><p>Without a genuine video-inpainting model the app inpaints frame by frame and smooths the filled area while the scene is static. Fixed logos on mostly static shots work best; moving backgrounds may shimmer. The result summary says which method ran.</p></details>
     <details><summary>Why is my video not playing in the preview?</summary><p>Some codecs (e.g. HEVC) are not decodable by every browser. If the browser cannot decode the file, it cannot be processed here either; convert it to H.264 MP4 or WebM first.</p></details>
-    <details><summary>Are my files stored?</summary><p>Temporarily — see Privacy &amp; security. You can delete them at any time.</p></details>
+    <details><summary>Are my files stored?</summary><p>No. Files stay in this browser tab and are gone when you delete them or close the tab. Nothing is sent to a server.</p></details>
   </div>
 </section>
 </main>
