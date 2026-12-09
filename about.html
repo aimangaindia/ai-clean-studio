@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How it works, privacy & FAQ — AI Clean Studio</title>
+<meta name="description" content="How AI Clean Studio works, its limits, privacy and frequently asked questions.">
+<meta name="theme-color" content="#05060a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232f7bff'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M9 22 L16 8 L23 22 M12 17h8' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav" id="top">
+  <div class="wrap nav-in">
+    <a class="brand" href="index.html" aria-label="AI Clean Studio home"><span class="logo" aria-hidden="true"></span><span>AI CLEAN <b>STUDIO</b></span></a>
+    <button class="icon-btn nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navLinks" aria-label="Menu">☰</button>
+    <nav id="navLinks" class="links" aria-label="Pages">
+      <a href="index.html">Home</a><a href="app.html">Remove watermark</a><a href="about.html#how" aria-current="page">How it works</a><a href="about.html#privacy">Privacy</a><a href="about.html#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="pgs"><div class="wrap"><h1>About <span class="grad">AI Clean Studio</span></h1><p class="lead">How it works, what it can and cannot do, and how your files are handled.</p><div class="cta"><a class="btn primary big" href="app.html">Remove a watermark</a></div></div></section>
+<section id="how" class="section alt" aria-labelledby="howH">
+  <div class="wrap">
+    <h2 id="howH">How it works</h2>
+    <ol class="steps">
+      <li><b>Upload</b><span>Files are checked by type, signature and size, then opened inside your browser. Nothing is uploaded.</span></li>
+      <li><b>Select</b><span>Brush, box, outline or polygon the overlay — or accept detected candidates. The mask is the only area the engine may change.</span></li>
+      <li><b>Reconstruct</b><span>A padded crop around the mask goes to the engine (classical inpainting). Everything outside the mask stays byte-for-byte the same.</span></li>
+      <li><b>Blend &amp; export</b><span>Optional colour/grain matching and edge blending, then PNG/JPG/WEBP or, for video, an in-browser re-recording with your audio.</span></li>
+    </ol>
+    <div class="card glass note-card">
+      <h3>Honest limits</h3>
+      <p class="small">Inpainting <em>invents</em> plausible pixels; it cannot recover what was hidden. Results are best for small overlays on smooth or repetitive backgrounds and weaker on faces, text and fine structure. Without a neural model the classical fallback will visibly smear large areas. Video quality without a genuine video-inpainting model is limited (frame-by-frame with smoothing). Never treat a blurred or smeared area as a successful removal.</p>
+    </div>
+  </div>
+</section><section id="privacy" class="section" aria-labelledby="privH">
+  <div class="wrap">
+    <h2 id="privH">Privacy &amp; security</h2>
+    <div class="grid3">
+      <div class="card glass"><h3>Retention</h3><p class="small">There is no server and no storage: files exist only in this browser tab, and disappear when you delete them or close the tab.</p></div>
+      <div class="card glass"><h3>Validation</h3><p class="small">Size limits, extension <em>and</em> file-signature checks, a full decode check and processing timeouts. Files are only decoded, never executed.</p></div>
+      <div class="card glass"><h3>Your data</h3><p class="small">All processing happens in your browser. Nothing is uploaded, there are no API keys, and no network requests are made with your media.</p></div>
+    </div>
+  </div>
+</section><section id="faq" class="section alt" aria-labelledby="faqH">
+  <div class="wrap narrow">
+    <h2 id="faqH">FAQ</h2>
+    <details><summary>Can I use this on anything?</summary><p>Only on content you own or are authorised to edit. The tool asks you to confirm this before every job.</p></details>
+    <details><summary>Will it remove invisible watermarks or provenance data?</summary><p>No, and it does not try to. It only reconstructs visible pixels in a region you pick. It does not remove, forge or bypass embedded provenance or authenticity credentials, and editing pixels naturally invalidates credentials tied to the original.</p></details>
+    <details><summary>Why does my result look smeared?</summary><p>Without a neural model the engine is classical diffusion inpainting, which cannot create texture. Shrink the selection, try the Patch engine for textured areas, or use Camouflage mode's grain and colour matching. This edition has no neural model.</p></details>
+    <details><summary>Does Quality: Maximum always look better?</summary><p>Only if the engine has parameters that scale. For classical engines it only widens the search radius and mask margin (the panel under Quality tells you exactly what it does). For neural engines it raises the processing resolution.</p></details>
+    <details><summary>How good is video removal?</summary><p>Without a genuine video-inpainting model the app inpaints frame by frame and smooths the filled area while the scene is static. Fixed logos on mostly static shots work best; moving backgrounds may shimmer. The result summary says which method ran.</p></details>
+    <details><summary>Why is my video not playing in the preview?</summary><p>Some codecs (e.g. HEVC) are not decodable by every browser. If the browser cannot decode the file, it cannot be processed here either; convert it to H.264 MP4 or WebM first.</p></details>
+    <details><summary>Are my files stored?</summary><p>No. Files stay in this browser tab and are gone when you delete them or close the tab. Nothing is sent to a server.</p></details>
+  </div>
+</section>
+</main>
+<footer class="footer">
+  <div class="wrap row between wrap-row">
+    <span><b>AI CLEAN STUDIO</b> · Remove. Restore. Reimagine.</span>
+    <span class="small muted">Results vary. Use only on content you own or are authorised to edit. <a href="about.html">About &amp; FAQ</a></span>
+  </div>
+</footer>
+<script src="nav.js"></script>
+</body>
+</html>

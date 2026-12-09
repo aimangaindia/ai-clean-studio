@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const path = require('path');
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const p = await b.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('requestfailed', r => errs.push('reqfail ' + r.url()));
-  await p.goto('file://' + path.resolve(__dirname, '../index.html')); await p.waitForSelector('#capStatus li');
+  await p.goto('file://' + path.resolve(__dirname, '../app.html')); await p.waitForSelector('#capStatus li', { state: 'attached' });
   const r = await p.evaluate(async () => {
     const W = 480, H = 300, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
     const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#2a6'); g.addColorStop(1, '#a3c'); x.fillStyle = g; x.fillRect(0, 0, W, H);

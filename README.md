@@ -2,7 +2,7 @@
 
 Everything runs **inside the browser** in plain JavaScript. Nothing is uploaded, there are no API keys, and no network requests are made with your media.
 
-**Use it:** open `index.html` (double-click), or host the folder on any static host (GitHub Pages, Netlify, Vercel, any web server). No build step, no install.
+**Use it:** open `index.html` (double-click; the tool itself is `app.html`), or host the folder on any static host (GitHub Pages, Netlify, Vercel, any web server). No build step, no install.
 
 > Only use this on content you own or are authorised to edit. The UI requires you to confirm this before every job.
 > It changes visible pixels only. It does not remove, forge or bypass invisible provenance data or content credentials.
@@ -31,13 +31,14 @@ Everything runs **inside the browser** in plain JavaScript. Nothing is uploaded,
 - Files live only in the tab; deleting them or closing the tab removes them.
 
 ## Files
-`index.html style.css script.js` (UI) · `api.js` (local "server": validation, jobs, video pipeline) · `engine.js` (inpainting, blending, detection; also runs in a Web Worker) · `mask-worker.js`
+`index.html` (landing) · `app.html` (the 4-step tool: choose file, mark it, remove, download) · `about.html` (how it works, privacy, FAQ) · `style.css script.js flow.js nav.js` (UI) · `api.js` (local "server": validation, jobs, video pipeline) · `engine.js` (inpainting, blending, detection; also runs in a Web Worker) · `mask-worker.js`
 
 ## Tests
 ```bash
 node tests/engine.test.js     # engine on synthetic pixels (no browser)
 node tests/e2e.js             # real image flow in Chromium (needs playwright)
 node tests/e2e-video.js       # records a clip, restores it, checks the output decodes
+node tests/pages.js           # landing/about/app: no errors, no overflow, links work
 node tests/e2e-ui.js          # real clicks: upload, detect, select, process, compare, download, mobile overflow
 ```
 Tests build their own synthetic media.

@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), p = await b.newPage();
-  const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.resolve(__dirname, '../index.html'));
+  const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.resolve(__dirname, '../app.html'));
   const r = await p.evaluate(async () => {
     const W = 320, H = 192, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), st = c.captureStream(25), rec = new MediaRecorder(st, { mimeType: 'video/webm;codecs=vp8' }), ch = [];
     rec.ondataavailable = e => e.data.size && ch.push(e.data); rec.start(100); const t0 = performance.now();

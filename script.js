@@ -603,7 +603,7 @@
     if (kind === 'video') wireVideoCompare(a, b);
     resetCompare(); $('#cmpEmpty').hidden = true; $('#cmpPanel').hidden = false;
     renderDownload(j);
-    $('#compare').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#resultSection').hidden = false; $('#download').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function resetCompare() { setCmpView('slider'); $('#cmpHandle').value = 50; $('#cmpStage').style.setProperty('--pos', '50%'); $('#cmpZoom').value = 1; setCmpZoom(1); const st = $('#cmpStage'); st.scrollTo(0, 0); }
   function setCmpView(v) { cmp.view = v; $('#cmpStage').dataset.view = v; $$('.segbtn').forEach(b => b.classList.toggle('active', b.dataset.view === v)); }
@@ -708,7 +708,7 @@
     // jobs
     $('#startBtn').onclick = startJob; $('#cancelBtn').onclick = cancelJob; $('#retryBtn').onclick = retryJob;
     $('#dlDelete').onclick = deleteResult;
-    $('#dlAgain').onclick = () => { (S.active === 'video' ? $('#video') : $('#image')).scrollIntoView({ behavior: 'smooth' }); };
+    $('#dlAgain').onclick = () => { if (window.showTab) window.showTab(S.active === 'video' ? 'video' : 'image'); (S.active === 'video' ? $('#video') : $('#image')).scrollIntoView({ behavior: 'smooth' }); };
     document.addEventListener('editor-reset', updateStart);
     // compare
     $$('.segbtn').forEach(b => b.addEventListener('click', () => setCmpView(b.dataset.view)));
