@@ -1,0 +1,46 @@
+# AI CLEAN STUDIO — browser edition (no Python, no server, no API)
+
+Everything runs **inside the browser** in plain JavaScript. Nothing is uploaded, there are no API keys, and no network requests are made with your media.
+
+**Use it:** open `index.html` (double-click), or host the folder on any static host (GitHub Pages, Netlify, Vercel, any web server). No build step, no install.
+
+> Only use this on content you own or are authorised to edit. The UI requires you to confirm this before every job.
+> It changes visible pixels only. It does not remove, forge or bypass invisible provenance data or content credentials.
+
+## What it does
+| Feature | Status |
+|---|---|
+| Image upload + validation (extension, file signature, size, pixel count, decode check) | Works |
+| Mask editor: brush, rectangle, freehand, polygon, eraser, undo/redo, clear/reset, zoom, touch | Works |
+| Heuristic candidate detection (text-like, translucent, corner logo, logo-like, repeated; static overlays in video) | Works, heuristic only; you must confirm every region |
+| Image restoration, **classical** (not neural): Telea diffusion, patch-based texture synthesis, and an Adaptive mode that picks between them from the texture around the selection | Works |
+| Camouflage: colour matching, grain/texture matching, feathered edge blending | Works |
+| Quality presets (Standard/High/Maximum) | Works; only change radius, margin, context size, patch search (shown in the UI) |
+| Before/after slider, side-by-side, zoom, fullscreen, synced video compare | Works |
+| Image download PNG / JPG / WEBP at original size | Works |
+| Video: fixed or keyframed region, time range, audio kept, CRF-like quality | Works with limits below |
+| Neural inpainting (camouflage options A and F), genuine video-inpainting model | **Not included.** Controls are disabled and explain why |
+
+## Honest limits
+- Classical inpainting reconstructs from nearby pixels. It cannot invent structure that is not there, and large selections look artificial. A smeared area is not a successful removal.
+- Video is restored frame by frame with temporal smoothing only while the surrounding scene is static. Moving backgrounds can shimmer.
+- Video export is **recorded in real time** (a 60 s clip takes about 60 s to export, plus restoring the frames first) with MediaRecorder. Output is MP4 (H.264) if your browser can record it, otherwise WebM. The tab must stay open and visible. Other containers (MOV/MKV) need a desktop converter such as FFmpeg.
+- Frame-rate detection is an estimate, and output keeps the original playback timing.
+- The browser must be able to decode the input (TIFF is not decodable in most browsers; HEVC is not in some).
+- Limits: image 40 MB / 50 MP, video 500 MB / 180 s / up to 4K. Large video needs RAM, since restored regions are held in memory.
+- Files live only in the tab; deleting them or closing the tab removes them.
+
+## Files
+`index.html style.css script.js` (UI) · `api.js` (local "server": validation, jobs, video pipeline) · `engine.js` (inpainting, blending, detection; also runs in a Web Worker) · `mask-worker.js`
+
+## Tests
+```bash
+node tests/engine.test.js     # engine on synthetic pixels (no browser)
+node tests/e2e.js             # real image flow in Chromium (needs playwright)
+node tests/e2e-video.js       # records a clip, restores it, checks the output decodes
+node tests/e2e-ui.js          # real clicks: upload, detect, select, process, compare, download, mobile overflow
+```
+Tests build their own synthetic media.
+
+## Adding a neural model later
+Not built in. You could add one with ONNX Runtime Web or transformers.js and a LaMa ONNX file you are licensed to use, by implementing it in `api.js` next to the classical engines and flipping `neural_available`.
