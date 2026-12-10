@@ -69,6 +69,7 @@
       },
       neural_available: false, genuine_video_model_available: false,
       ffmpeg: { available: rec, reason: rec ? null : 'This browser lacks MediaRecorder / canvas.captureStream, which video export needs (use a current Chrome, Edge or Firefox).' },
+      restore_modes: Object.entries(E.RESTORE_MODES).map(([id, m]) => ({ id, label: m.label, summary: m.summary, video_only: m.video })),
       limits: LIMITS, retention_minutes: null, quality_presets: { video_crf: CRF },
     });
   }
@@ -218,23 +219,38 @@
   }
   const padBox = (b, pad, w, h) => ({ x0: Math.max(0, b.x0 - pad), y0: Math.max(0, b.y0 - pad), x1: Math.min(w, b.x1 + pad), y1: Math.min(h, b.y1 + pad) });
 
+  const MODE_IDS = ['restoration', 'precision', 'contextual', 'texture', 'camouflage', 'video'];
+  const odd = (n) => (n % 2 ? n : n + 1);
   function makePlan(body, isVideo) {
-    const mode = body.mode || 'restoration', quality = body.quality || 'standard', engine = body.engine || 'adaptive';
-    if (!['restoration', 'camouflage'].includes(mode)) throw new ApiError("mode must be 'restoration' or 'camouflage'.", 'invalid_mode', 400);
+    const mode = body.mode || 'contextual', quality = body.quality || 'standard', c = body.camouflage || {};
+    if (!MODE_IDS.includes(mode)) throw new ApiError(`mode must be one of: ${MODE_IDS.join(', ')}.`, 'invalid_mode', 400);
     if (!['standard', 'high', 'maximum'].includes(quality)) throw new ApiError('quality must be standard, high or maximum.', 'invalid_quality', 400);
-    if (!ENGINE_LABEL[engine]) throw new ApiError(`Engine “${engine}” is not available in the browser edition. ${engine === 'neural' || engine === 'lama' ? 'It ships no neural model (see README: “Adding a neural model”).' : ''}`, 'model_unavailable', 409);
-    const c = body.camouflage || {};
+    if (mode === 'video' && !isVideo) throw new ApiError('Video Consistency Restore only applies to videos. Pick another mode for images.', 'invalid_mode', 400);
+    if (body.engine && !ENGINE_LABEL[body.engine]) throw new ApiError(`Engine “${body.engine}” is not available in the browser edition. ${body.engine === 'neural' || body.engine === 'lama' ? 'It ships no neural model (see README: “Adding a neural model”).' : ''}`, 'model_unavailable', 409);
     if (mode === 'camouflage' && (c.ai_background || c.content_aware)) throw new ApiError('Options A (AI background reconstruction) and F (content-aware inpainting) need a neural inpainting model, and the browser edition ships none. Untick them to use the classical camouflage steps (see README: “Adding a neural model”).', 'model_unavailable', 409);
-    const qp = E.qualityParams(engine, quality), notes = [`Classical (non-neural) inpainting runs in your browser: ${ENGINE_LABEL[engine]}. It reconstructs from nearby pixels and cannot invent structure that is not there.`];
-    let camo = null;
+    const variant = body.variant == null ? 1 : Math.round(+body.variant); if (!(variant >= 1 && variant <= 3)) throw new ApiError('variant must be 1, 2 or 3.', 'invalid_variant', 400);
+    let mp;
+    if (mode === 'restoration') { const e = body.engine || 'adaptive'; mp = { engine: e, params: E.qualityParams(e, quality), camo: null, ema: 0.75, label: 'Restoration', summary: ENGINE_LABEL[e] }; } else mp = E.modeParams(mode, quality);
+    let engine = mp.engine, qp = { ...mp.params };
+    if (body.engine && mode !== 'restoration' && body.engine !== mp.engine) { engine = body.engine; qp = { ...E.qualityParams(engine, quality), mask_dilate: mp.params.mask_dilate, context_pad: mp.params.context_pad }; }
+    let camo = mp.camo ? { ...mp.camo } : null;
     if (mode === 'camouflage') {
-      camo = { color_match: c.color_match !== false, texture_match: c.texture_match !== false, edge_blend: ['none', 'feather'].includes(c.edge_blend) ? c.edge_blend : 'feather', feather_px: 4, temporal: c.temporal !== false };
-      notes.push('Camouflage steps applied: ' + [camo.color_match && 'colour matching', camo.texture_match && 'grain/texture-statistics matching', camo.edge_blend === 'none' ? 'hard edge' : 'feathered edge blending'].filter(Boolean).join(', ') + '.');
+      camo.color_match = c.color_match !== false; camo.texture_match = c.texture_match !== false; if (c.edge_blend === 'none') camo.edge_blend = 'none';
     }
-    let crf = body.crf == null ? CRF[quality] : Number(body.crf);
+    if (body.feather_px != null) {
+      const f = Math.round(+body.feather_px); if (!(f >= 0 && f <= 12)) throw new ApiError('feather_px must be between 0 and 12.', 'invalid_feather', 400);
+      camo = camo || { color_match: false, texture_match: false, edge_blend: 'feather', feather_px: 2 }; camo.feather_px = f; camo.edge_blend = f === 0 ? 'none' : 'feather';
+    }
+    let seed = 1234, force; const vnotes = [];
+    if (variant === 2) { const prev = body.avoid_method ? (String(body.avoid_method).startsWith('patch') ? 'patch' : 'diffusion') : null; force = prev === 'patch' ? 'diffusion' : 'patch'; seed += 7919; vnotes.push(`Version 2 deliberately uses ${force === 'patch' ? 'patch synthesis' : 'diffusion'}, the other method than version 1.`); }
+    if (variant === 3) { qp.context_pad += 24; qp.mask_dilate += 1; if (qp.patch_size) qp.patch_size = odd(qp.patch_size + 2); seed += 15838; vnotes.push('Version 3 uses a wider context, a 1 px larger margin and larger patches with a different noise seed.'); }
+    const ema = mode === 'video' ? mp.ema : (c.temporal === false ? 0 : mp.ema);
+    const crf = body.crf == null ? CRF[quality] : Number(body.crf);
     if (isVideo && !(crf >= 14 && crf <= 32)) throw new ApiError('crf must be between 14 (best) and 32 (smallest).', 'invalid_crf', 400);
-    if (isVideo) notes.push('Video: frames are restored one by one (no genuine video-inpainting model in the browser edition); the filled area is smoothed over time only while the surrounding scene is static, so moving backgrounds may shimmer.');
-    return { mode, quality, engine, qp, camo, crf, notes, summary: { mode, quality, engine, engine_label: ENGINE_LABEL[engine], engine_kind: 'classical', video_engine_label: 'Frame-by-frame restoration + temporal smoothing', genuine_video_model: false, effective_parameters: qp, notes, camouflage: camo, warning: isVideo ? 'No genuine video-inpainting model is available in the browser edition; this used the frame-by-frame method with temporal smoothing.' : null } };
+    const notes = [`Classical (non-neural) inpainting runs in your browser. ${mp.label}: ${mp.summary}`, ...vnotes];
+    if (camo) notes.push('Post-processing: ' + [camo.color_match && 'colour matching', camo.texture_match && 'grain/texture-statistics matching', camo.edge_blend === 'none' ? 'hard edge' : `feathered edge (${camo.feather_px} px)`].filter(Boolean).join(', ') + '.');
+    if (isVideo) notes.push('Video: frames are restored one by one (no genuine video-inpainting model in the browser edition); the filled area is smoothed over time only while the surrounding scene is static, and the temporal state restarts at detected scene cuts, so moving backgrounds may shimmer.');
+    return { mode, quality, engine, qp, camo, ema, crf, seed, force, variant, notes, summary: { mode, restore_mode_label: mp.label, quality, engine, engine_label: ENGINE_LABEL[engine], engine_kind: 'classical', variant, video_engine_label: 'Frame-by-frame restoration + temporal smoothing', genuine_video_model: false, effective_parameters: { ...qp, feather_px: camo ? camo.feather_px : 2, force: force || null }, notes, camouflage: camo, warning: isVideo ? 'No genuine video-inpainting model is available in the browser edition; this used the frame-by-frame method with temporal smoothing.' : null } };
   }
 
   /* ------------------------------------------------------------------ jobs */
@@ -259,6 +275,35 @@
   function getJob(id) { const j = jobs.get(id); if (!j) throw new ApiError('Job not found (it was deleted or the page was reloaded).', 'job_not_found', 404); return j; }
   function freeJob(j) { for (const u of [j.resultUrl, j.previewUrl]) if (u) URL.revokeObjectURL(u); j.resultBlob = j.canvas = null; }
 
+  /* Pixels outside the processed crop must be identical to the original. Compared in row bands so memory stays low. */
+  async function outsideCropDiff(bmp, cv, w, h, box) {
+    const band = Math.max(16, Math.floor(4e6 / w)), rctx = cv.getContext('2d', { willReadFrequently: true }), tc = canvasOf(w, 1); let changed = 0, checked = 0, maxD = 0;
+    for (let y = 0; y < h; y += band) {
+      const bh = Math.min(band, h - y); tc.height = bh; const tx = tc.getContext('2d', { willReadFrequently: true }); tx.drawImage(bmp, 0, y, w, bh, 0, 0, w, bh);
+      const a = tx.getImageData(0, 0, w, bh).data, b = rctx.getImageData(0, y, w, bh).data;
+      for (let yy = 0; yy < bh; yy++) { const gy = y + yy, inY = gy >= box.y0 && gy < box.y1; for (let x = 0; x < w; x++) {
+        if (inY && x >= box.x0 && x < box.x1) continue; const p = (yy * w + x) * 4; checked++;
+        const d = Math.max(Math.abs(a[p] - b[p]), Math.abs(a[p + 1] - b[p + 1]), Math.abs(a[p + 2] - b[p + 2]), Math.abs(a[p + 3] - b[p + 3])); if (d) { changed++; if (d > maxD) maxD = d; } } }
+      await sleep(0);
+    }
+    return { changed, checked, max_delta: maxD };
+  }
+  async function verifyImageResult(bmp, cv, blob, w, h, box, cropOrig, cropOut, mask, qp, plan) {
+    const checks = [], flags = [];
+    const dimsOk = cv.width === w && cv.height === h; checks.push({ id: 'dimensions', ok: dimsOk, label: 'Image size unchanged', detail: `${w} × ${h} px` }); if (!dimsOk) flags.push('The output size differs from the original.');
+    let decodeOk = false; try { const rb = await createImageBitmap(blob); decodeOk = rb.width === w && rb.height === h; rb.close(); } catch (_) { decodeOk = false; }
+    checks.push({ id: 'integrity', ok: decodeOk, label: 'Exported file opens correctly', detail: decodeOk ? `PNG, ${(blob.size / 1048576).toFixed(1)} MB` : 'The exported PNG could not be read back' }); if (!decodeOk) flags.push('The exported file could not be read back.');
+    const cropV = E.verifyRestoration(cropOrig, cropOut, box.x1 - box.x0, box.y1 - box.y0, mask, { mask_dilate: qp.mask_dilate, feather_px: plan.camo ? plan.camo.feather_px : 2 });
+    let outside = { changed: 0, checked: 0, max_delta: 0 }, full = false;
+    if (w * h <= 20e6) { outside = await outsideCropDiff(bmp, cv, w, h, box); full = true; }
+    const changed = outside.changed + cropV.changed_outside, checked = outside.checked + cropV.outside_pixels;
+    checks.push({ id: 'protected', ok: changed === 0, label: 'Nothing changed outside your selection', detail: `${checked.toLocaleString()} protected pixels compared, ${changed} changed` + (full ? '' : ' (image over 20 MP: only the processed area was compared; the rest is untouched by construction)') });
+    if (changed > 0) flags.push(`${changed} pixel(s) changed outside the selection and its blend margin.`);
+    const smooth = cropV.flags.find(f => /smoother/.test(f));
+    checks.push({ id: 'artifacts', ok: !smooth, label: 'Restored area has natural detail', detail: cropV.smooth_ratio == null ? 'Too little surrounding area to measure' : `detail level ${(cropV.smooth_ratio * 100).toFixed(0)}% of the surroundings` }); if (smooth) flags.push(smooth);
+    return { ok: flags.length === 0, checks, flags, protected_changed: changed, smooth_ratio: cropV.smooth_ratio };
+  }
+
   async function processImage(body) {
     if (body.rights_confirmed !== true) throw new ApiError('Please confirm that you own this content or are authorised to edit it.', 'authorization_required', 400);
     const m = getMedia(body.media_id, 'image'), plan = makePlan(body, false), w = m.bmp.width, h = m.bmp.height, mi = await decodeMask(body.mask_png_base64, w, h);
@@ -268,14 +313,16 @@
       const cv = canvasOf(w, h), ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(m.bmp, 0, 0);
       const crop = ctx.getImageData(box.x0, box.y0, bw, bh), mask = cropMask(mi, w, h, box); await sleep(0); j.set();
       j.set('processing', `Reconstructing the selected region (${ENGINE_LABEL[plan.engine]})`, null);
-      const res = await runWorker(j, { op: 'restore', rgba: crop.data, w: bw, h: bh, mask, params: { engine: plan.engine, ...qp, camo: plan.camo, seed: 1234 } }, (p) => { try { j.set(undefined, undefined, p); } catch (_) { /* cancelled */ } });
+      const res = await runWorker(j, { op: 'restore', rgba: crop.data, w: bw, h: bh, mask, params: { engine: plan.engine, ...qp, camo: plan.camo, seed: plan.seed, force: plan.force } }, (p) => { try { j.set(undefined, undefined, p); } catch (_) { /* cancelled */ } });
       j.set('finalizing', 'Compositing and encoding', null);
       ctx.putImageData(new ImageData(res.rgba, bw, bh), box.x0, box.y0);
       j.canvas = cv; j.resultBlob = await toBlob(cv, 'image/png'); j.resultUrl = URL.createObjectURL(j.resultBlob);
+      j.set('finalizing', 'Checking the result', null);
+      const verification = await verifyImageResult(m.bmp, cv, j.resultBlob, w, h, box, crop.data, res.rgba, mask, qp, plan);
       const s = Math.min(1, 2560 / Math.max(w, h)), pc = canvasOf(Math.round(w * s), Math.round(h * s)); pc.getContext('2d').drawImage(cv, 0, 0, pc.width, pc.height);
       j.previewUrl = URL.createObjectURL(await toBlob(pc, m.info.has_alpha ? 'image/png' : 'image/jpeg', 0.92));
       const notes = plan.notes.slice(); notes.push(`Method used for this region: ${res.choice}.`);
-      j.set(undefined, undefined, undefined, { plan: { ...plan.summary, notes }, width: w, height: h, region: { x: box.x0, y: box.y0, w: bw, h: bh }, formats: ['png', 'jpg', 'webp'], method: res.choice });
+      j.set(undefined, undefined, undefined, { plan: { ...plan.summary, notes }, width: w, height: h, region: { x: box.x0, y: box.y0, w: bw, h: bh }, formats: ['png', 'jpg', 'webp'], method: res.choice, variant: plan.variant, verification });
     });
     return job;
   }
@@ -327,17 +374,32 @@
     return startJob('video', m, body, async (j) => {
       /* ---- pass 1: restore the affected region of every frame in the range (frames are fetched by seeking) */
       j.set('preparing_media', 'Opening the video', 0);
-      const v = await loadVideo(m.url), cv = canvasOf(W, H), ctx = cv.getContext('2d', { willReadFrequently: true }), stored = [], state = {};
+      const v = await loadVideo(m.url), cv = canvasOf(W, H), ctx = cv.getContext('2d', { willReadFrequently: true }), stored = [];
+      let state = {}; const agg = { static: 0, moving: 0 }, cuts = [], cutFrames = new Set(), fillMeans = [], bgMeans = [], thumb = canvasOf(64, 36), thctx = thumb.getContext('2d', { willReadFrequently: true }); let prevThumb = null;
       j.set('processing', `Restoring frames (0/${nFrames})`, 0, { frames_total: nFrames, frames_done: 0 });
-      const base = { engine: plan.engine, ...qp, camo: plan.camo, ema: plan.camo && !plan.camo.temporal ? 0 : 0.75 };
+      const base = { engine: plan.engine, ...qp, camo: plan.camo, ema: plan.ema };
       for (let i = startF; i < endF; i++) {
         j.set(); await seekTo(v, (i + 0.25) / fps); ctx.drawImage(v, 0, 0, W, H);
-        const crop = ctx.getImageData(box.x0, box.y0, bw, bh), params = { ...base, seed: i + 1, force: state.choice };
+        /* scene-cut detection on a 64x36 thumbnail: a cut restarts the temporal state so the old shot never bleeds into the new one */
+        thctx.drawImage(cv, 0, 0, 64, 36); const td = thctx.getImageData(0, 0, 64, 36).data;
+        if (prevThumb) { let sum = 0; for (let k = 0; k < td.length; k += 4) sum += Math.abs(td[k] - prevThumb[k]) + Math.abs(td[k + 1] - prevThumb[k + 1]) + Math.abs(td[k + 2] - prevThumb[k + 2]);
+          if (sum / (64 * 36 * 3) > 28) { agg.static += state.static || 0; agg.moving += state.moving || 0; state = {}; if (cuts.length < 100) cuts.push(Math.round(i / fps * 100) / 100); cutFrames.add(i - startF); } }
+        prevThumb = td;
+        const crop = ctx.getImageData(box.x0, box.y0, bw, bh), params = { ...base, seed: i + 1, force: plan.force || state.choice };
         const r = E.fillRegion(crop.data, bw, bh, maskFor(i), params, state), out = new Uint8ClampedArray(bw * bh * 4);
         for (let k = 0; k < r.alpha.length; k++) { const p = k * 4; out[p] = r.fill[p]; out[p + 1] = r.fill[p + 1]; out[p + 2] = r.fill[p + 2]; out[p + 3] = Math.round(r.alpha[k] * 255); }
+        { let fr = 0, fg = 0, fb = 0, fn = 0, br = 0, bg = 0, bb = 0, bn = 0; const cd = crop.data;
+          for (let k = 0; k < r.alpha.length; k++) { const p = k * 4; if (r.alpha[k] > 0.5) { fr += r.fill[p]; fg += r.fill[p + 1]; fb += r.fill[p + 2]; fn++; } else if (!r.mask[k]) { br += cd[p]; bg += cd[p + 1]; bb += cd[p + 2]; bn++; } }
+          fillMeans.push(fn ? [fr / fn, fg / fn, fb / fn] : [0, 0, 0]); bgMeans.push(bn ? [br / bn, bg / bn, bb / bn] : [0, 0, 0]); }
         stored.push(out); const done = i - startF + 1; j.set('processing', `Restoring frames (${done}/${nFrames})`, 0.7 * done / nFrames, { frames_done: done });
         if (done % 3 === 0) await sleep(0);
       }
+      /* ---- continuity: the filled area may not jump from frame to frame by more than the surrounding scene does (except at cuts) */
+      agg.static += state.static || 0; agg.moving += state.moving || 0;
+      let maxExcess = 0, flickerFrames = 0;
+      for (let k = 1; k < fillMeans.length; k++) { if (cutFrames.has(k)) continue;
+        const jf = Math.max(...[0, 1, 2].map(c => Math.abs(fillMeans[k][c] - fillMeans[k - 1][c]))), jb = Math.max(...[0, 1, 2].map(c => Math.abs(bgMeans[k][c] - bgMeans[k - 1][c]))), ex = jf - jb;
+        if (ex > maxExcess) maxExcess = ex; if (ex > 12) flickerFrames++; }
       /* ---- pass 2: play the original in real time, paste the restored region on each frame, record canvas + audio */
       j.set('reconstructing_video', 'Recording the restored video in real time (audio is kept)', 0.7);
       const v2 = makeVideoEl(m.url, false); await whenEvent(v2, 'loadeddata', 'error', 20000);
@@ -371,12 +433,53 @@
       if (blob.size < 2000) throw new ApiError('The exported video is empty.', 'video_reconstruction_failed', 500, true);
       if (ext === 'webm') blob = await fixWebmDuration(blob, info.duration * 1000);
       const url = URL.createObjectURL(blob), chk = makeVideoEl(url); try { await whenEvent(chk, 'loadeddata', 'error', 20000); } catch (_) { URL.revokeObjectURL(url); throw new ApiError('The exported video could not be read back.', 'video_reconstruction_failed', 500, true); }
-      const outW = chk.videoWidth, outH = chk.videoHeight; chk.removeAttribute('src'); chk.load();
+      const outW = chk.videoWidth, outH = chk.videoHeight, outDur = chk.duration; chk.removeAttribute('src'); chk.load();
       j.resultBlob = blob; j.resultUrl = url;
-      j.set(undefined, undefined, undefined, { plan: plan.summary, input: { width: W, height: H, fps, duration: info.duration, frames: total }, output: { width: outW, height: outH, fps, duration: info.duration, frames: nFrames, has_audio: audioKept },
-        output_format: ext, formats: [ext], had_audio: info.has_audio !== false && audioAttached, audio_preserved: audioKept && audioAttached, frames_restored: nFrames, static_frames: state.static, moving_frames: state.moving, warning: plan.summary.warning,
+      const vchecks = [], vflags = []; const sizeOk = outW === W2 && outH === H2;
+      vchecks.push({ id: 'dimensions', ok: sizeOk, label: 'Resolution preserved', detail: `${outW} × ${outH} px (source ${W} × ${H}${W !== W2 || H !== H2 ? '; odd sizes are trimmed by 1 px for encoding' : ''})` }); if (!sizeOk) vflags.push('The exported resolution differs from the source.');
+      const dDelta = Number.isFinite(outDur) ? Math.abs(outDur - info.duration) : null, durOk = dDelta === null ? true : dDelta <= Math.max(0.6, 0.03 * info.duration);
+      vchecks.push({ id: 'duration', ok: durOk, label: 'Length matches the original', detail: dDelta === null ? 'The browser did not report the exported length' : `${outDur.toFixed(2)} s vs ${info.duration.toFixed(2)} s` }); if (!durOk) vflags.push(`The exported length differs from the source by ${dDelta.toFixed(2)} s, so audio/video timing may be off.`);
+      vchecks.push({ id: 'readable', ok: true, label: 'Exported file opens correctly', detail: `${ext.toUpperCase()}, ${(blob.size / 1048576).toFixed(1)} MB` });
+      vchecks.push({ id: 'continuity', ok: flickerFrames === 0, label: 'No flicker in the restored area', detail: flickerFrames ? `${flickerFrames} frame(s) where the restored area jumped more than the scene` : `largest unexplained jump ${Math.max(0, maxExcess).toFixed(1)} of 255` }); if (flickerFrames) vflags.push(`${flickerFrames} frame(s) may flicker in the restored area. Try Video Consistency Restore or a smaller selection.`);
+      const hadAudio = info.has_audio !== false, audioOk = !hadAudio || (audioKept && audioAttached); vchecks.push({ id: 'audio', ok: audioOk, label: hadAudio ? 'Original audio kept' : 'No audio track in the original', detail: hadAudio ? (audioOk ? 'recorded from the same playback, so it stays in step with the picture' : 'the audio could not be attached in this browser') : '' }); if (!audioOk) vflags.push('The original audio could not be kept.');
+      j.set(undefined, undefined, undefined, { verification: { ok: vflags.length === 0, checks: vchecks, flags: vflags, scene_cuts: cuts, max_unexplained_jump: Math.max(0, maxExcess), flicker_frames: flickerFrames }, plan: plan.summary, input: { width: W, height: H, fps, duration: info.duration, frames: total }, output: { width: outW, height: outH, fps, duration: info.duration, frames: nFrames, has_audio: audioKept },
+        output_format: ext, formats: [ext], had_audio: info.has_audio !== false && audioAttached, audio_preserved: audioKept && audioAttached, frames_restored: nFrames, static_frames: agg.static, moving_frames: agg.moving, scene_cuts: cuts, warning: plan.summary.warning,
         audio_note: audioAttached ? null : (info.has_audio === false ? null : 'Audio could not be attached in this browser.') });
     });
+  }
+
+  /* ------------------------------------------------------------------ region tracking (template matching) */
+  /* Follows the selected rectangle through the video with zero-mean normalised cross-correlation on a small grayscale copy.
+     rect is normalised {x,y,w,h} on the frame at time t0. Returns { keyframes, lost } where `lost` lists where tracking failed
+     (low correlation or no detail to lock onto); tracking stops there so the person can correct it and continue. */
+  async function trackRegion(media_id, rect, t0, opts = {}) {
+    const m = getMedia(media_id, 'video'), v = m.v, info = m.info, W = info.width, H = info.height, minScore = opts.min_score || 0.55;
+    if (!(rect && rect.w > 0 && rect.h > 0)) throw new ApiError('Select the watermark with a rectangle before tracking.', 'empty_mask', 400);
+    const sc = Math.min(1, 360 / Math.max(W, H)), sw = Math.max(16, Math.round(W * sc)), sh = Math.max(16, Math.round(H * sc)), c = canvasOf(sw, sh), cx = c.getContext('2d', { willReadFrequently: true });
+    const grab = async (t) => { await seekTo(v, t); cx.drawImage(v, 0, 0, sw, sh); return E.toGray(cx.getImageData(0, 0, sw, sh).data, sw, sh); };
+    const tw = Math.max(8, Math.min(sw - 2, Math.round(rect.w * sw))), th = Math.max(8, Math.min(sh - 2, Math.round(rect.h * sh)));
+    const x0 = Math.max(0, Math.min(sw - tw, Math.round(rect.x * sw))), y0 = Math.max(0, Math.min(sh - th, Math.round(rect.y * sh)));
+    const g0 = await grab(Math.min(t0 + 0.5 / info.fps, info.duration - 0.001)), tpl = new Float32Array(tw * th); for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) tpl[y * tw + x] = g0[(y0 + y) * sw + x0 + x];
+    const sk = tw * th > 900 ? 2 : 1; let n0 = 0, tm = 0; for (let y = 0; y < th; y += sk) for (let x = 0; x < tw; x += sk) { tm += tpl[y * tw + x]; n0++; } tm /= n0;
+    let tn = 0; for (let y = 0; y < th; y += sk) for (let x = 0; x < tw; x += sk) { const d = tpl[y * tw + x] - tm; tn += d * d; } tn = Math.sqrt(tn);
+    if (tn < 8 * Math.sqrt(n0)) throw new ApiError('The selected area has too little detail to track (it is nearly one flat colour). Select a region that includes the edges of the mark.', 'untrackable', 422);
+    const score = (g, px, py) => { let n = 0, sg = 0, sgg = 0, sgt = 0; for (let y = 0; y < th; y += sk) { const row = (py + y) * sw + px, tr = y * tw; for (let x = 0; x < tw; x += sk) { const gv = g[row + x]; sg += gv; sgg += gv * gv; sgt += gv * (tpl[tr + x] - tm); n++; } } const vg = sgg - sg * sg / n; return vg < 1e-6 ? -1 : sgt / (Math.sqrt(vg) * tn); };
+    const R = Math.max(10, Math.round(Math.max(tw, th) * 0.8)), step = Math.max(opts.step_s || 0, 3 / info.fps, info.duration / 900), toNorm = (px, py) => ({ x: px / sw, y: py / sh, w: tw / sw, h: th / sh });
+    const keyframes = [{ t: t0, ...toNorm(x0, y0), score: 1 }], lost = []; let samples = 0;
+    const run = async (dir) => {
+      let px = x0, py = y0, t = t0;
+      for (;;) {
+        t += dir * step; if (t < 0 || t > info.duration - 0.001) break; if (opts.signal && opts.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        const g = await grab(t); let best = -2, bx = px, by = py;
+        for (let dy = -R; dy <= R; dy++) { const yy = py + dy; if (yy < 0 || yy + th > sh) continue; for (let dx = -R; dx <= R; dx++) { const xx = px + dx; if (xx < 0 || xx + tw > sw) continue; const sc2 = score(g, xx, yy); if (sc2 > best) { best = sc2; bx = xx; by = yy; } } }
+        if (best < minScore) { lost.push({ t: Math.round(t * 1000) / 1000, direction: dir > 0 ? 'forward' : 'backward', score: Math.round(best * 100) / 100 }); break; }
+        px = bx; py = by; keyframes.push({ t: Math.round(t * 1000) / 1000, ...toNorm(px, py), score: Math.round(best * 100) / 100 }); samples++;
+        if (opts.onProgress) opts.onProgress(Math.min(1, (dir > 0 ? t - t0 : t0 - t) / Math.max(0.01, dir > 0 ? info.duration - t0 : t0)), dir);
+        if (samples % 4 === 0) await sleep(0);
+      }
+    };
+    if (opts.direction !== 'backward') await run(1); if (opts.direction !== 'forward') await run(-1);
+    keyframes.sort((a, b) => a.t - b.t); return { media_id, keyframes, lost, step_s: step, min_score: minScore };
   }
 
   /* ------------------------------------------------------------------ jobs API + downloads */
@@ -407,7 +510,7 @@
 
   window.API = {
     ApiError, base: '', edition: 'browser',
-    capabilities, uploadImage, uploadVideo, detectImage, detectVideo, extractFrames, processImage, processVideo, pollJob, download,
+    capabilities, uploadImage, uploadVideo, detectImage, detectVideo, extractFrames, trackRegion, processImage, processVideo, pollJob, download,
     job: async (id) => pub(getJob(id)),
     cancelJob: async (id) => { const j = getJob(id); if (ACTIVE.includes(j.status)) { j.cancel = true; j.abortCurrent && j.abortCurrent(CANCEL); } return pub(j); },
     retryJob: async (id) => { const j = getJob(id); if (!['failed', 'cancelled'].includes(j.status)) throw new ApiError('Only failed or cancelled jobs can be retried.', 'not_retryable', 409); freeJob(j); jobs.delete(id); return j.kind === 'image' ? processImage(j.body) : processVideo(j.body); },

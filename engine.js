@@ -276,11 +276,11 @@ function makeEngine() {
     const a = new Float32Array(w * h); if (feather <= 0) { for (let i = 0; i < a.length; i++) a[i] = m[i] ? 1 : 0; return a; }
     const f = new Float32Array(w * h); for (let i = 0; i < f.length; i++) f[i] = m[i];
     const bl = gaussBlur(f, w, h, Math.max(0.5, feather / 2)), core = erodeRect(m, w, h, 2 * feather + 1, 2 * feather + 1);
-    for (let i = 0; i < a.length; i++) a[i] = core[i] ? 1 : bl[i]; return a;
+    for (let i = 0; i < a.length; i++) a[i] = core[i] ? 1 : (bl[i] < 0.004 ? 0 : bl[i]); return a; /* drop the invisible Gaussian tail so pixels far from the selection stay bit-identical */
   }
   function blend(orig, fill, alpha, w, h) {
     const out = new Uint8ClampedArray(orig);
-    for (let i = 0, p = 0; i < alpha.length; i++, p += 4) { const a = alpha[i]; if (a <= 0) continue; for (let c = 0; c < 3; c++) out[p + c] = orig[p + c] * (1 - a) + fill[p + c] * a + 0.5; }
+    for (let i = 0, p = 0; i < alpha.length; i++, p += 4) { const a = alpha[i]; if (a <= 0) continue; for (let c = 0; c < 3; c++) out[p + c] = orig[p + c] * (1 - a) + fill[p + c] * a; } /* Uint8ClampedArray already rounds to nearest */
     return out;
   }
 
@@ -431,7 +431,72 @@ function makeEngine() {
     return { candidates: finishCands(out, focus && focus.length ? [...focus, 'logo', 'corner'] : focus, 10), scene_motion: sceneMotion, note: 'Heuristic: fixed regions with strong edges. Review each candidate before accepting.' };
   }
 
-  return { telea, patchFill, fillRegion, blend, makeAlpha, dilateMask, maskBBox, textureLevel, qualityParams, detectImage, detectStatic, colorMatch, textureMatch, toGray, TEXTURE_THRESHOLD };
+  /* ------------------------------------------------------------------ Smart Cleanup: restore modes, mask tools, verification */
+  const erodeMask = (mask, w, h, r) => (r <= 0 ? mask.slice() : erodeRect(mask, w, h, 2 * r + 1, 2 * r + 1));
+
+  /* Each restore mode is a different real method (engine choice, mask margin, context size, patch size, post-processing), not a label. */
+  const RESTORE_MODES = {
+    precision:  { label: 'Precision Restore',  video: false, summary: 'Diffusion (Telea) with a tight mask margin and small context: touches as few pixels as possible. Best for small logos, thin text and timestamps on smooth backgrounds.' },
+    contextual: { label: 'Contextual Restore', video: false, summary: 'Adaptive: patch synthesis or diffusion chosen from the surrounding texture, with a wider context and larger patches, plus colour matching. Best for larger overlays.' },
+    texture:    { label: 'Texture Restore',    video: false, summary: 'Patch-based synthesis only (copies real texture from the surroundings), denser source search, plus colour and grain matching. Best for fabric, foliage, noise and patterns.' },
+    camouflage: { label: 'Camouflage Restore', video: false, summary: 'Adaptive restoration followed by colour matching, grain matching and a wide feathered edge so the fix blends into the surroundings.' },
+    video:      { label: 'Video Consistency Restore', video: true, summary: 'Adaptive per-frame restoration with the method locked after the first frame, strong temporal smoothing while the scene is static, scene-cut detection and colour matching.' },
+  };
+  const odd = (n) => (n % 2 ? n : n + 1);
+  function modeParams(mode, quality) {
+    if (!RESTORE_MODES[mode]) throw new Error('unknown restore mode ' + mode);
+    const qi = { standard: 0, high: 1, maximum: 2 }[quality]; if (qi === undefined) throw new Error('bad quality');
+    let engine = 'adaptive', params, camo = null, ema = 0.75;
+    if (mode === 'precision') { engine = 'telea'; params = qualityParams('telea', quality); params.mask_dilate = Math.max(1, params.mask_dilate - 1); params.context_pad = Math.min(params.context_pad, 40); camo = { color_match: false, texture_match: false, edge_blend: 'feather', feather_px: 1 }; }
+    else if (mode === 'contextual') { params = qualityParams('adaptive', quality); params.context_pad += 32; params.patch_size = odd(params.patch_size + 2); params.max_hole_pixels = Math.round(params.max_hole_pixels * 1.5); camo = { color_match: true, texture_match: false, edge_blend: 'feather', feather_px: 4 }; }
+    else if (mode === 'texture') { engine = 'patch'; params = qualityParams('patch', quality); params.source_stride = [2, 2, 1][qi]; camo = { color_match: true, texture_match: true, edge_blend: 'feather', feather_px: 3 }; }
+    else if (mode === 'camouflage') { params = qualityParams('adaptive', quality); camo = { color_match: true, texture_match: true, edge_blend: 'feather', feather_px: 6 }; }
+    else { params = qualityParams('adaptive', quality); camo = { color_match: true, texture_match: false, edge_blend: 'feather', feather_px: 4 }; ema = 0.85; }
+    return { engine, params, camo, ema, label: RESTORE_MODES[mode].label, summary: RESTORE_MODES[mode].summary };
+  }
+
+  /* Click-to-select: flood fill of pixels whose colour is within `tol` (RGB distance) of the clicked colour.
+     Returns { mask, count, leaked }; leaked = the fill escaped over more than maxFrac of the image (tolerance too high). */
+  function floodSelect(rgba, w, h, sx, sy, tol, maxFrac = 0.4) {
+    sx |= 0; sy |= 0; const empty = () => new Uint8Array(w * h);
+    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return { mask: empty(), count: 0, leaked: false };
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = sx + dx, y = sy + dy; if (x < 0 || y < 0 || x >= w || y >= h) continue; const p = (y * w + x) * 4; r += rgba[p]; g += rgba[p + 1]; b += rgba[p + 2]; n++; }
+    r /= n; g /= n; b /= n; const t2 = tol * tol, out = new Uint8Array(w * h), stack = new Int32Array(w * h), cap = Math.floor(maxFrac * w * h);
+    const ok = (i) => { const p = i * 4, dr = rgba[p] - r, dg = rgba[p + 1] - g, db = rgba[p + 2] - b; return dr * dr + dg * dg + db * db <= t2; };
+    let sp = 0, cnt = 0; const s0 = sy * w + sx; out[s0] = 1; stack[sp++] = s0;
+    while (sp) {
+      const p = stack[--sp]; if (++cnt > cap) return { mask: empty(), count: 0, leaked: true };
+      const x = p % w, y = (p / w) | 0;
+      if (x > 0 && !out[p - 1] && ok(p - 1)) { out[p - 1] = 1; stack[sp++] = p - 1; }
+      if (x < w - 1 && !out[p + 1] && ok(p + 1)) { out[p + 1] = 1; stack[sp++] = p + 1; }
+      if (y > 0 && !out[p - w] && ok(p - w)) { out[p - w] = 1; stack[sp++] = p - w; }
+      if (y < h - 1 && !out[p + w] && ok(p + w)) { out[p + w] = 1; stack[sp++] = p + w; }
+    }
+    return { mask: out, count: cnt, leaked: false };
+  }
+
+  /* Compares the result with the original. Pixels farther than the mask margin + blend feather from the selection must be byte-identical.
+     Also flags a filled area that is much smoother than its surroundings (a sign of a blurry patch). */
+  function verifyRestoration(orig, out, w, h, mask0, opts = {}) {
+    const margin = (opts.mask_dilate | 0) + Math.ceil(1.5 * Math.max(2, opts.feather_px | 0)) + 2, allowed = dilateMask(mask0, w, h, margin);
+    let outside = 0, changed = 0, maxDelta = 0;
+    for (let i = 0; i < allowed.length; i++) {
+      if (allowed[i]) continue; outside++; const p = i * 4;
+      const d = Math.max(Math.abs(orig[p] - out[p]), Math.abs(orig[p + 1] - out[p + 1]), Math.abs(orig[p + 2] - out[p + 2]), Math.abs(orig[p + 3] - out[p + 3]));
+      if (d > 0) { changed++; if (d > maxDelta) maxDelta = d; }
+    }
+    const m = dilateMask(mask0, w, h, opts.mask_dilate | 0), ring = ringOf(m, w, h, 3, 20); let nr = 0, ni = 0; for (let i = 0; i < m.length; i++) { nr += ring[i]; ni += m[i]; }
+    let ringStd = null, fillStd = null, ratio = null; const flags = [];
+    if (nr >= 50 && ni >= 20) {
+      ringStd = highPassStd(toGray(orig, w, h), w, h, ring).std; fillStd = highPassStd(toGray(out, w, h), w, h, m).std; ratio = ringStd > 0 ? fillStd / ringStd : null;
+      if (ringStd >= 3 && ratio !== null && ratio < 0.4) flags.push('The restored area is much smoother than its surroundings, so it may look blurred. Try another version or Texture Restore.');
+    }
+    if (changed > 0) flags.push(`${changed} pixel(s) changed outside the selection and its blend margin (largest change ${maxDelta}/255).`);
+    return { outside_pixels: outside, changed_outside: changed, max_outside_delta: maxDelta, margin_px: margin, ring_std: ringStd, fill_std: fillStd, smooth_ratio: ratio, flags, ok: flags.length === 0 };
+  }
+
+  return { telea, patchFill, fillRegion, blend, makeAlpha, dilateMask, erodeMask, maskBBox, textureLevel, qualityParams, modeParams, RESTORE_MODES, floodSelect, verifyRestoration, detectImage, detectStatic, colorMatch, textureMatch, toGray, TEXTURE_THRESHOLD };
 }
 
 /* Worker entry. Receives {id, op, ...}; replies {id, ok, result|error} and {id, progress}. */

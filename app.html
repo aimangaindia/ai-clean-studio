@@ -109,7 +109,8 @@
           </fieldset>
           <div id="kfBox" hidden>
             <p class="small muted">Draw a <em>rectangle</em> on a grabbed frame and press <strong>Add keyframe</strong> at several moments. The region is interpolated linearly between keyframes.</p>
-            <button class="btn sm" id="kfAdd" type="button">Add keyframe from selection</button>
+            <div class="row gap wrap-row"><button class="btn sm primary" id="kfTrack" type="button">🎯 Track automatically from this frame</button><button class="btn sm" id="kfAdd" type="button">Add keyframe from selection</button></div>
+            <p class="small muted" id="trackNote">Grab a frame, draw a rectangle around the mark, then press Track. If the mark is lost, tracking stops and tells you where, so you can correct it.</p>
             <ul class="kf" id="kfList"></ul>
           </div>
           <div class="grid-fields">
@@ -129,17 +130,27 @@
   <summary>Advanced options <span class="muted small">(optional, the defaults work well)</span></summary>
   <section id="modes" class="section alt" aria-labelledby="modeH">
   <div class="wrap">
-    <h2 id="modeH">Removal &amp; camouflage modes</h2>
-    <p class="sub">Choose how the selected area is reconstructed before you start. Quality presets map to real parameters of the engine in use — shown below, never invented.</p>
+    <h2 id="modeH">Restore mode</h2>
+    <p class="sub">Each mode uses a different real method (shown in the note below), not just a different label. Not sure? Keep <strong>Contextual</strong>. Quality presets change real parameters of the method in use.</p>
 
     <div class="grid2 modes">
-      <label class="mode-card card glass"><input type="radio" name="mode" value="restoration" checked>
-        <span class="mc-t">Mode 1 · AI Restoration</span>
-        <span class="small muted">Reconstruct the selected region from its surroundings and preserve the original dimensions. Uses classical (non-neural) inpainting that runs in your browser.</span></label>
+      <label class="mode-card card glass"><input type="radio" name="mode" value="precision">
+        <span class="mc-t">Precision Restore</span>
+        <span class="small muted">Small logos, thin text, timestamps on smooth backgrounds. Tight mask, diffusion fill, touches the fewest pixels.</span></label>
+      <label class="mode-card card glass"><input type="radio" name="mode" value="contextual" checked>
+        <span class="mc-t">Contextual Restore <small>(default)</small></span>
+        <span class="small muted">Larger overlays. Picks texture synthesis or diffusion from the surroundings, with a wider context and colour matching.</span></label>
+      <label class="mode-card card glass"><input type="radio" name="mode" value="texture">
+        <span class="mc-t">Texture Restore</span>
+        <span class="small muted">Fabric, foliage, noise and patterns. Copies real texture from nearby, then matches colour and grain.</span></label>
       <label class="mode-card card glass"><input type="radio" name="mode" value="camouflage">
-        <span class="mc-t">Mode 2 · AI Camouflage</span>
-        <span class="small muted">Restoration plus blending: match colour and grain to the neighbourhood and soften the seam so the fix does not stand out.</span></label>
+        <span class="mc-t">Camouflage Restore</span>
+        <span class="small muted">Blends the fix into its surroundings: colour and grain matching plus a wide soft edge. Options below.</span></label>
+      <label class="mode-card card glass" id="videoModeCard"><input type="radio" name="mode" value="video">
+        <span class="mc-t">Video Consistency Restore <small>(videos only)</small></span>
+        <span class="small muted">Keeps the fill steady across frames: method locked per shot, strong smoothing while the scene is static, scene-cut detection.</span></label>
     </div>
+    <p class="small muted" id="modeNote"></p>
 
     <div class="card glass" id="camoBox" hidden>
       <h3>Camouflage options</h3>
@@ -147,12 +158,19 @@
         <label class="opt"><input type="checkbox" id="optA"> <span>A · AI background reconstruction <small data-needs-neural>needs a neural model</small></span></label>
         <label class="opt"><input type="checkbox" id="optB" checked> <span>B · Texture (grain) matching <small>matches noise/grain statistics of the surroundings</small></span></label>
         <label class="opt"><input type="checkbox" id="optC" checked> <span>C · Edge blending
-          <select id="edgeMode" aria-label="Edge blending method"><option value="feather">Feathered</option><option value="poisson">Poisson (seamless)</option><option value="none">Hard edge</option></select></span></label>
+          <select id="edgeMode" aria-label="Edge blending method"><option value="feather">Feathered</option><option value="none">Hard edge</option></select></span></label>
         <label class="opt"><input type="checkbox" id="optD" checked> <span>D · Colour matching <small>local colour &amp; lighting transfer</small></span></label>
         <label class="opt"><input type="checkbox" id="optE" checked> <span>E · Video temporal camouflage <small>smooths the fill across frames while the scene is static</small></span></label>
         <label class="opt"><input type="checkbox" id="optF"> <span>F · Content-aware inpainting <small data-needs-neural>needs a neural or external model</small></span></label>
       </div>
-      <p class="small muted" id="modeNote"></p>
+      <p class="small muted" id="camoNote"></p>
+    </div>
+
+    <div class="card glass">
+      <h3>Edge softness</h3>
+      <label class="check"><input type="checkbox" id="featherAuto" checked> <span>Automatic (set by the mode)</span></label>
+      <label class="field">Blend width: <output id="featherOut">4</output> px <input type="range" id="feather" min="0" max="12" value="4" disabled aria-label="Edge softness in pixels"></label>
+      <p class="small muted">How far the restored area fades into the original. 0 gives a hard edge. Only pixels inside the selection and this fade are ever changed.</p>
     </div>
 
     <div class="grid2">
@@ -249,10 +267,17 @@
       <h2 id="dlH">Your Restored Media Is Ready</h2>
       <p class="muted" id="dlSummary"></p>
       <div class="row gap wrap-row" id="dlFormats"></div>
+      <div class="row gap wrap-row top" id="verBar" aria-label="Versions"></div>
+      <div class="verify top" id="dlVerify" hidden>
+        <h3>Quality checks</h3>
+        <ul class="checks" id="dlChecks"></ul>
+        <p class="note warn" id="dlFlags" hidden></p>
+      </div>
       <ul class="plain small" id="dlNotes"></ul>
       <div class="row gap wrap-row top">
-        <button class="btn danger ghost" id="dlDelete" type="button">Delete result</button>
+        <button class="btn" id="dlMore" type="button" hidden>🔁 Try another version</button>
         <button class="btn" id="dlAgain" type="button">Adjust &amp; run again</button>
+        <button class="btn danger ghost" id="dlDelete" type="button">Discard result (your original is untouched)</button>
       </div>
       <p class="small muted" id="dlRetention"></p>
     </div>

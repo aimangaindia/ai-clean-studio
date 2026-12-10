@@ -210,3 +210,11 @@ details { background: var(--panel); border: 1px solid var(--line); border-radius
 @media (max-width: 960px) { .tri.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .tri.four { grid-template-columns: 1fr; } }
 [hidden] { display: none !important; }
+
+/* Smart Cleanup: quality checks, versions, tracking */
+.checks { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.checks li { display: flex; gap: 8px; align-items: flex-start; font-size: .92rem; }
+.checks .ico { font-weight: 700; width: 1.2em; flex: none; }
+.checks .ok .ico { color: var(--ok); } .checks .bad .ico { color: var(--warn); }
+.verify h3 { margin-bottom: .3em; }
+#featherOut { font-weight: 700; }

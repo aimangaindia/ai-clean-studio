@@ -42,7 +42,7 @@
     image: { info: null, editor: null, cands: [] },
     video: { info: null, editor: null, kf: [], grabT: null, vt: 0, zoom: 1 },
     job: null, abort: null, result: null,
-    crfTouched: false,
+    crfTouched: false, versions: [], sel: 0, lastBody: null, modeTouched: false,
   };
 
   /* ------------------------------------------------------------------ mask editor */
@@ -61,12 +61,15 @@
     _build() {
       const r = this.root; r.textContent = '';
       this.toolBtns = [this._btn('Brush', 'brush', 'Brush (B)'), this._btn('Rectangle', 'rect', 'Rectangle (R)'), this._btn('Freehand', 'free', 'Freehand (F)'),
-        this._btn('Polygon', 'poly', 'Polygon (P)'), this._btn('Eraser', 'erase', 'Eraser (E)'), this._btn('Pan / scroll', 'pan', 'Pan: scroll the zoomed image (touch friendly)')];
+        this._btn('Polygon', 'poly', 'Polygon (P)'), this._btn('Object (click)', 'wand', 'Click an area: selects the connected region of similar colour'), this._btn('Eraser', 'erase', 'Eraser (E)'), this._btn('Pan / scroll', 'pan', 'Pan: scroll the zoomed image (touch friendly)')];
       this.finishBtn = el('button', { type: 'button', class: 'btn sm primary', text: 'Finish polygon', hidden: true, onclick: () => this.finishPoly() });
       this.sizeIn = el('input', { type: 'range', min: '2', max: '200', value: '24', 'aria-label': 'Brush size', oninput: () => { this.size = +this.sizeIn.value; this._draw(); } });
       this.undoBtn = el('button', { type: 'button', class: 'btn sm', text: '↶ Undo', title: 'Undo (Ctrl+Z)', onclick: () => this.undo() });
       this.redoBtn = el('button', { type: 'button', class: 'btn sm', text: '↷ Redo', title: 'Redo (Ctrl+Shift+Z)', onclick: () => this.redo() });
       this.clearBtn = el('button', { type: 'button', class: 'btn sm', text: 'Clear selection', onclick: () => this.clear() });
+      this.growBtn = el('button', { type: 'button', class: 'btn sm', text: 'Grow', title: 'Expand the selection outward', onclick: () => this.morph(this._mstep()) });
+      this.shrinkBtn = el('button', { type: 'button', class: 'btn sm', text: 'Shrink', title: 'Contract the selection inward', onclick: () => this.morph(-this._mstep()) });
+      this.tolIn = el('input', { type: 'range', min: '4', max: '120', value: '32', 'aria-label': 'Object selection tolerance' });
       this.resetBtn = el('button', { type: 'button', class: 'btn sm', text: 'Reset', title: 'Clear selection, history, candidates and zoom', onclick: () => this.reset() });
       const zin = el('button', { type: 'button', class: 'btn sm', text: '+', 'aria-label': 'Zoom in', onclick: () => this.setZoom(this.z * 1.25) });
       const zout = el('button', { type: 'button', class: 'btn sm', text: '−', 'aria-label': 'Zoom out', onclick: () => this.setZoom(this.z / 1.25) });
@@ -75,6 +78,7 @@
         el('div', { class: 'ed-group', role: 'group', 'aria-label': 'Selection tools' }, ...this.toolBtns, this.finishBtn),
         el('label', { class: 'ed-size' }, 'Size', this.sizeIn),
         el('div', { class: 'ed-group', role: 'group', 'aria-label': 'History' }, this.undoBtn, this.redoBtn, this.clearBtn, this.resetBtn),
+        el('div', { class: 'ed-group', role: 'group', 'aria-label': 'Refine selection' }, this.shrinkBtn, this.growBtn, el('label', { class: 'ed-size' }, 'Object tolerance', this.tolIn)),
         el('div', { class: 'ed-group', role: 'group', 'aria-label': 'Zoom' }, zout, this.zoomBtn, zin));
       this.hint = el('p', { class: 'ed-hint small muted', 'aria-live': 'polite' });
       this.base = el('canvas', { class: 'base' }); this.maskC = el('canvas', { class: 'mask' }); this.over = el('canvas', { class: 'over' });
@@ -120,6 +124,7 @@
       const hints = {
         brush: 'Paint over the overlay. Everything you paint is what the AI may change.',
         erase: 'Paint over selected areas to remove them from the selection.',
+        wand: 'Click an object or area: everything connected to it with a similar colour is selected. Raise “Object tolerance” to include more shades; click again to add more.',
         rect: 'Drag to draw a rectangle.',
         free: 'Press and draw a loop around the area; it is filled when you let go.',
         poly: 'Tap/click to place corners. Click the first point, double-click, press Enter, or use “Finish polygon” to close. Esc cancels.',
@@ -146,7 +151,7 @@
       this.setZoom(1); this.stage.scrollTo(0, 0); this.setTool('brush'); this._draw(); this._updateButtons(); this.analyze(true);
       this.root.dispatchEvent(new CustomEvent('editor-reset', { bubbles: true }));
     }
-    _updateButtons() { this.undoBtn.disabled = !this.undoS.length; this.redoBtn.disabled = !this.redoS.length; this.clearBtn.disabled = !this.stats.count; }
+    _updateButtons() { this.undoBtn.disabled = !this.undoS.length; this.redoBtn.disabled = !this.redoS.length; this.clearBtn.disabled = !this.stats.count; this.growBtn.disabled = this.shrinkBtn.disabled = !this.stats.count; }
     /* ---- drawing on the mask */
     _ink(fn, erase = false) {
       const c = this.mctx; c.save(); c.globalCompositeOperation = erase ? 'destination-out' : 'source-over';
@@ -158,6 +163,7 @@
       if (this.tool === 'pan') return;
       this.root.focus({ preventScroll: true });
       if (e.button !== undefined && e.button > 0) return;
+      if (this.tool === 'wand') { e.preventDefault(); this._wand(this._pt(e)); return; }
       e.preventDefault(); this.over.setPointerCapture(e.pointerId);
       const p = this._pt(e); this.drag = { p0: p, last: p, moved: false, snap: null };
       if (this.tool === 'brush' || this.tool === 'erase') { this.drag.snap = this._snap(); this._dot(p, this.tool === 'erase'); this._renderMask(); }
@@ -216,6 +222,26 @@
       else if (k === 'escape' && this.poly) { this.poly = null; this.finishBtn.hidden = true; this._draw(); }
       else if (k === 'backspace' && this.poly) { e.preventDefault(); this.poly.pts.pop(); this.finishBtn.hidden = this.poly.pts.length < 3; this._draw(); }
       else if ({ b: 'brush', e: 'erase', r: 'rect', f: 'free', p: 'poly' }[k] && !e.ctrlKey && !e.metaKey) this.setTool({ b: 'brush', e: 'erase', r: 'rect', f: 'free', p: 'poly' }[k]);
+    }
+    _eng_() { return this._eng || (this._eng = makeEngine()); }
+    _notice(msg) { this.root.dispatchEvent(new CustomEvent('editor-notice', { bubbles: true, detail: { msg } })); }
+    _mstep() { return Math.max(1, Math.round(Math.max(this.w, this.h) / 300)); }
+    _wand(p) {
+      const img = this.bctx.getImageData(0, 0, this.w, this.h), res = this._eng_().floodSelect(img.data, this.w, this.h, Math.round(p.x), Math.round(p.y), +this.tolIn.value);
+      if (res.leaked) { this._notice('That colour area spreads over most of the image at this tolerance. Lower “Object tolerance” or use another tool.'); return; }
+      if (!res.count) { this._notice('Nothing could be selected there.'); return; }
+      const snap = this._snap(), cur = this.mctx.getImageData(0, 0, this.w, this.h), d = cur.data;
+      for (let i = 0; i < res.mask.length; i++) if (res.mask[i]) { d[i * 4] = 255; d[i * 4 + 1] = 45; d[i * 4 + 2] = 149; d[i * 4 + 3] = 255; }
+      this.mctx.putImageData(cur, 0, 0); this._push(snap); this._draw();
+    }
+    /* grow (delta > 0) or shrink (delta < 0) the selection by |delta| editor pixels */
+    morph(delta) {
+      if (!this.stats.count || !delta) return;
+      const snap = this._snap(), cur = this.mctx.getImageData(0, 0, this.w, this.h), d = cur.data, m = new Uint8Array(this.w * this.h);
+      for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+      const E = this._eng_(), out = delta > 0 ? E.dilateMask(m, this.w, this.h, delta) : E.erodeMask(m, this.w, this.h, -delta);
+      for (let i = 0; i < out.length; i++) { if (out[i]) { d[i * 4] = 255; d[i * 4 + 1] = 45; d[i * 4 + 2] = 149; d[i * 4 + 3] = 255; } else d[i * 4 + 3] = 0; }
+      this.mctx.putImageData(cur, 0, 0); this._push(snap); this._draw();
     }
     _renderMask() { /* the mask canvas is displayed directly; nothing to composite */ }
     /* ---- candidates (coordinates arrive in the media's full resolution) */
@@ -333,9 +359,9 @@
       $('#engineNote').textContent = eng.description + (eng.sends_data_off_server ? ' ⚠ Sends the selected crop to an external service.' : '');
     }
     const vg = c.engines.video.find(v => v.genuine_video_model);
-    $('#modeNote').textContent = (radioVal('mode') === 'camouflage')
-      ? 'Camouflage blends the reconstruction: ticked steps are applied after inpainting. Options A and F need a neural model, which the browser edition does not include.'
-      : '';
+    const rm = (c.restore_modes || []).find(m => m.id === radioVal('mode'));
+    $('#modeNote').textContent = rm ? rm.summary : '';
+    $('#camoNote').textContent = 'Ticked steps are applied after inpainting. Options A and F need a neural model, which the browser edition does not include.';
     if (!S.crfTouched) { $('#crf').value = c.quality_presets.video_crf[q]; $('#crfOut').textContent = $('#crf').value; }
     $('#engineNote').textContent += S.active === 'video' ? (vg && vg.available ? ' Video: genuine video model will be used.' : ' Video: no genuine video model is configured; the labelled frame-by-frame fallback will be used.') : '';
   }
@@ -435,9 +461,32 @@
   }
 
   function renderKf() {
-    const list = $('#kfList'); list.textContent = '';
-    S.video.kf.sort((a, b) => a.t - b.t).forEach((k, i) => list.append(el('li', {}, el('span', { text: `#${i + 1} · ${fmtTime(k.t)} · x ${(k.x * 100).toFixed(1)}% y ${(k.y * 100).toFixed(1)}% · ${(k.w * 100).toFixed(1)}×${(k.h * 100).toFixed(1)}%` }),
+    const list = $('#kfList'); list.textContent = ''; const kf = S.video.kf.sort((a, b) => a.t - b.t), auto = kf.filter(k => k.auto), manual = kf.filter(k => !k.auto);
+    if (auto.length) list.append(el('li', {}, el('span', { text: `Tracked ${auto.length} positions, ${fmtTime(auto[0].t)} → ${fmtTime(auto[auto.length - 1].t)}` }),
+      el('button', { class: 'btn sm danger', type: 'button', text: 'Clear tracking', onclick: () => { S.video.kf = S.video.kf.filter(k => !k.auto); renderKf(); updateStart(); } })));
+    manual.forEach((k, i) => list.append(el('li', {}, el('span', { text: `#${i + 1} · ${fmtTime(k.t)} · x ${(k.x * 100).toFixed(1)}% y ${(k.y * 100).toFixed(1)}% · ${(k.w * 100).toFixed(1)}×${(k.h * 100).toFixed(1)}%` }),
       el('button', { class: 'btn sm danger', type: 'button', text: 'Remove', onclick: () => { S.video.kf.splice(S.video.kf.indexOf(k), 1); renderKf(); updateStart(); } }))));
+  }
+  async function trackFromSelection() {
+    const s = S.video, ed = s.editor, btn = $('#kfTrack');
+    if (s.tracking) { s.tracking.abort(); return; }
+    if (!ed || !ed.root || ed.root.hidden || s.grabT === null) { toast('Grab a frame first, then draw a rectangle around the mark.', 'warn'); return; }
+    const b = ed.stats.bbox; if (!b) { toast('Draw a rectangle around the mark on this frame first.', 'warn'); return; }
+    const rect = { x: clamp(b[0], 0, 0.999), y: clamp(b[1], 0, 0.999), w: clamp(b[2] - b[0], 0.002, 1), h: clamp(b[3] - b[1], 0.002, 1) };
+    document.querySelector('input[name="vregion"][value="moving"]').checked = true; $('#kfBox').hidden = false;
+    const ctl = new AbortController(); s.tracking = ctl; const label = btn.textContent; btn.textContent = 'Stop tracking'; $('#trackNote').textContent = 'Tracking… 0%';
+    setStatus('processing', 'Tracking the mark through the video…', null, { stage: 'Tracking' });
+    try {
+      const res = await API.trackRegion(s.info.media_id, rect, s.grabT, { signal: ctl.signal, onProgress: (f) => { $('#trackNote').textContent = `Tracking… ${Math.round(f * 100)}%`; } });
+      const t0 = res.keyframes[0].t, t1 = res.keyframes[res.keyframes.length - 1].t;
+      s.kf = s.kf.filter(k => k.t < t0 - 1e-3 || k.t > t1 + 1e-3).concat(res.keyframes.map(k => ({ t: k.t, x: k.x, y: k.y, w: k.w, h: k.h, auto: true }))); renderKf(); ed.clear();
+      if (res.lost.length) { const l = res.lost[0]; $('#trackNote').textContent = `Tracking stopped at ${fmtTime(l.t)} (${l.direction}): the mark could not be found with confidence. Move the playhead there, grab the frame, mark it again and press Track again.`; toast(`Tracking lost the mark at ${fmtTime(l.t)}. Correct it there and track again.`, 'warn', { timeout: 9000 }); }
+      else $('#trackNote').textContent = `Tracked ${res.keyframes.length} positions across ${fmtTime(t0)} → ${fmtTime(t1)}. Check them by playing the result, and fix any spot by marking it again.`;
+      setStatus('ready', 'Tracking finished.', 0, { stage: 'Waiting for selection' });
+    } catch (e) {
+      if (e && e.name === 'AbortError') $('#trackNote').textContent = 'Tracking stopped.'; else { $('#trackNote').textContent = errText(e); toast(errText(e), 'bad'); }
+      setStatus('ready', 'Ready.', 0, {});
+    } finally { s.tracking = null; btn.textContent = label; updateStart(); }
   }
   function addKeyframe() {
     const s = S.video, ed = s.editor;
@@ -484,6 +533,10 @@
     S.active = kind; $('#activeMedia').textContent = S[kind].info ? `${kind === 'image' ? 'Image' : 'Video'}: ${S[kind].info.name}` : 'none yet';
     $('#useImage').hidden = !(S.image.info && S.video.info && kind !== 'image'); $('#useVideo').hidden = !(S.image.info && S.video.info && kind !== 'video');
     $('#crfWrap').hidden = kind !== 'video'; $('#optE').closest('.opt').classList.toggle('disabled', kind !== 'video'); $('#optE').disabled = kind !== 'video';
+    const vr = document.querySelector('input[name="mode"][value="video"]'); if (vr) { vr.disabled = kind !== 'video'; const card = vr.closest('label'); if (card) card.classList.toggle('disabled', kind !== 'video');
+      if (kind !== 'video' && vr.checked) document.querySelector('input[name="mode"][value="contextual"]').checked = true;
+      else if (kind === 'video' && !S.modeTouched && radioVal('mode') === 'contextual') vr.checked = true; }
+    $('#camoBox').hidden = radioVal('mode') !== 'camouflage';
     updateNotes(); updateStart();
   }
   function selectionReady() {
@@ -512,6 +565,7 @@
       p.camouflage = { ai_background: $('#optA').checked, content_aware: $('#optF').checked, color_match: $('#optD').checked, texture_match: $('#optB').checked,
         edge_blend: $('#optC').checked ? $('#edgeMode').value : 'none', temporal: $('#optE').checked || S.active !== 'video' };
     }
+    if (!$('#featherAuto').checked) p.feather_px = +$('#feather').value;
     return p;
   }
   const ACTIVE = ['queued', 'preparing_media', 'detecting', 'processing', 'reconstructing_video', 'finalizing'];
@@ -530,6 +584,7 @@
         if (!Number.isNaN(st) && st > 0) body.start = st; if (!Number.isNaN(en) && en > 0) body.end = en;
         if (S.crfTouched) body.crf = +$('#crf').value;
       }
+      S.lastBody = JSON.parse(JSON.stringify(body)); S.versions = []; S.sel = 0;
       setStatus('queued', 'Submitting job…', null, { stage: 'Submitting' });
       const job = await (kind === 'image' ? API.processImage : API.processVideo)(body);
       beginTracking(job);
@@ -564,11 +619,15 @@
   function finishUi(allowRetry) { $('#cancelBtn').hidden = true; $('#retryBtn').hidden = !allowRetry && !(S.job && ['failed', 'cancelled'].includes(S.job.status)); updateStart(); }
   async function finishJob(j) {
     S.job = j; finishUi();
-    if (j.status === 'completed') { await showResult(j); toast('Done — your restored media is ready below.', 'ok'); }
+    if (j.status === 'completed') {
+      if (!S.versions.some(v => v.job.job_id === j.job_id)) S.versions.push({ job: j }); S.sel = S.versions.findIndex(v => v.job.job_id === j.job_id);
+      await showResult(j); const ver = (j.detail || {}).verification; toast(ver && !ver.ok ? 'Done, but a quality check raised a warning. Please read the checks below.' : 'Done — your restored media is ready below.', ver && !ver.ok ? 'warn' : 'ok', { timeout: 6000 });
+    }
     else if (j.status === 'failed') {
       const e = j.error || {}; toast(e.message || 'Processing failed.', 'bad', e.recoverable ? { action: { label: 'Retry', fn: retryJob } } : {});
       if (e.hint) $('#statusNotes').append(el('li', { text: 'Hint: ' + e.hint }));
     } else if (j.status === 'cancelled') toast('Processing cancelled.', 'warn');
+    if (j.status !== 'completed' && S.versions.length) await showResult(S.versions[S.sel].job); // go back to the last good version
   }
   async function cancelJob() {
     if (!S.job) return; $('#cancelBtn').disabled = true;
@@ -622,13 +681,30 @@
     };
     seek.oninput = () => { const t = (+seek.value / 1000) * (a.duration || b.duration || 0); a.currentTime = t; b.currentTime = t; time.textContent = fmtTime(t); };
   }
+  function renderVerification(v) {
+    const box = $('#dlVerify'), ul = $('#dlChecks'), fl = $('#dlFlags'); ul.textContent = ''; if (!v) { box.hidden = true; return; } box.hidden = false;
+    for (const c of v.checks) ul.append(el('li', { class: c.ok ? 'ok' : 'bad' }, el('span', { class: 'ico', text: c.ok ? '✓' : '⚠', 'aria-hidden': 'true' }), el('span', {}, el('strong', { text: c.label }), c.detail ? ' — ' + c.detail : '')));
+    fl.hidden = v.ok; fl.textContent = v.ok ? '' : '⚠ ' + v.flags.join(' ') + ' You can try another version, adjust the selection, or discard this result. Your original file is untouched.';
+  }
+  function renderVersions() {
+    const bar = $('#verBar'); bar.textContent = ''; const more = $('#dlMore'), img = S.versions.length && S.versions[0].job.kind === 'image';
+    if (S.versions.length > 1) S.versions.forEach((v, i) => { const ver = (v.job.detail || {}).verification, bad = ver && !ver.ok;
+      bar.append(el('button', { class: 'btn sm' + (i === S.sel ? ' primary' : ''), type: 'button', 'aria-pressed': String(i === S.sel), text: `Version ${i + 1} ${bad ? '⚠' : '✓'}`, onclick: () => { S.sel = i; showResult(v.job); } })); });
+    more.hidden = !img || S.versions.length >= 3; more.textContent = `🔁 Try another version (${S.versions.length}/3 made)`;
+  }
+  async function tryAnother() {
+    if (!S.lastBody || !S.versions.length || S.versions.length >= 3 || S.versions[0].job.kind !== 'image') return;
+    const body = { ...S.lastBody, variant: S.versions.length + 1, avoid_method: (S.versions[0].job.detail || {}).method };
+    $('#dlMore').disabled = true;
+    try { const job = await API.processImage(body); beginTracking(job); } catch (e) { toast(errText(e), 'bad'); } finally { $('#dlMore').disabled = false; }
+  }
   function renderDownload(j) {
     const d = j.detail || {}, kind = j.kind, box = $('#dlFormats'); box.textContent = '';
     $('#dlCard').hidden = false; $$('.dl-placeholder').forEach(n => n.hidden = true);
     const formats = kind === 'image' ? ['png', 'jpg', 'webp'] : [d.output_format || 'webm'];
     const stem = (S[kind].info.name || 'media').replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_');
     for (const f of formats) {
-      const b = el('button', { class: 'btn' + (f === formats[0] ? ' primary' : ''), type: 'button', text: `Download ${f.toUpperCase()}` });
+      const b = el('button', { class: 'btn lg' + (f === formats[0] ? ' primary' : ''), type: 'button', text: `⬇ Download ${f.toUpperCase()}` });
       b.onclick = async () => {
         b.disabled = true; const t = b.textContent; b.textContent = 'Preparing…';
         try { const n = await API.download(j.job_id, f, `${stem}_restored.${f}`); toast(`Downloaded ${f.toUpperCase()} (${fmtBytes(n)}).`, 'ok', { timeout: 3500 }); }
@@ -641,12 +717,13 @@
     $('#dlSummary').textContent = kind === 'image' ? `Original dimensions preserved (${w} × ${h}px).` : `${out.width} × ${out.height}px · ${out.fps} fps · ${Number(out.duration).toFixed(1)} s · ${(d.output_format || 'webm').toUpperCase()} (recorded in your browser)` + (d.had_audio ? (d.audio_preserved ? ' · audio preserved' : ' · ⚠ audio could not be preserved') : ' · no audio track in the original');
     const notes = $('#dlNotes'); notes.textContent = '';
     if (d.plan) { notes.append(el('li', { text: `Method: ${d.plan.engine_label || d.plan.video_engine_label} · mode ${d.plan.mode} · quality ${d.plan.quality}.` })); (d.plan.notes || []).forEach(n => notes.append(el('li', { text: n }))); if (d.plan.warning) notes.append(el('li', { text: '⚠ ' + d.plan.warning })); }
+    renderVerification(d.verification); renderVersions();
     notes.append(el('li', { text: 'Inpainting invents plausible pixels; zoom in and check the result before using it. It does not remove invisible provenance data or content credentials.' }));
   }
 
   /* ------------------------------------------------------------------ delete + reset */
   async function deleteMedia(kind) {
-    const s = S[kind]; if (!s.info) return;
+    const s = S[kind]; if (!s.info) return; S.versions = []; S.sel = 0;
     try { await API.deleteMedia(s.info.media_id); } catch (e) { if (e.status !== 404) { toast(errText(e), 'bad'); return; } }
     s.info = null; if (s.editor) { s.editor.hide(); } if (kind === 'video') { const v = V(); v.removeAttribute('src'); v.load(); s.kf = []; renderKf(); $('#vidWork').hidden = true; }
     $(kind === 'image' ? '#imgInfo' : '#vidInfo').hidden = true; if (kind === 'image') { $('#imgActions').hidden = true; $('#imgCands').textContent = ''; }
@@ -655,8 +732,9 @@
     setStatus(S.active ? 'ready' : 'waiting', S.active ? 'File removed from this tab.' : 'Nothing running.', 0, {}); toast('Uploaded file removed.', 'ok', { timeout: 3000 });
   }
   async function deleteResult() {
-    if (!S.job) return; try { await API.deleteJob(S.job.job_id); } catch (e) { if (e.status !== 404) { toast(errText(e), 'bad'); return; } }
-    S.job = null; S.result = null; $('#dlCard').hidden = true; $('#cmpPanel').hidden = true; $('#cmpEmpty').hidden = false; $$('.dl-placeholder').forEach(n => n.hidden = false);
+    if (!S.job && !S.versions.length) return; const ids = new Set(S.versions.map(v => v.job.job_id)); if (S.job) ids.add(S.job.job_id);
+    for (const id of ids) { try { await API.deleteJob(id); } catch (e) { if (e.status !== 404) { toast(errText(e), 'bad'); return; } } }
+    S.versions = []; S.sel = 0; S.job = null; S.result = null; $('#dlCard').hidden = true; $('#cmpPanel').hidden = true; $('#cmpEmpty').hidden = false; $$('.dl-placeholder').forEach(n => n.hidden = false);
     $('#cancelBtn').hidden = true; $('#retryBtn').hidden = true; setStatus('ready', 'Result deleted.', 0, {}); updateStart(); toast('Result deleted.', 'ok', { timeout: 3000 });
   }
 
@@ -698,7 +776,8 @@
     $('#vGrab').onclick = grabFrame;
     $('#vSetStart').onclick = () => { $('#vStart').value = S.video.vt.toFixed(2); }; $('#vSetEnd').onclick = () => { $('#vEnd').value = S.video.vt.toFixed(2); };
     $$('input[name="vregion"]').forEach(r => r.addEventListener('change', () => { $('#kfBox').hidden = radioVal('vregion') !== 'moving'; updateStart(); }));
-    $('#kfAdd').onclick = addKeyframe;
+    $('#kfAdd').onclick = addKeyframe; $('#kfTrack').onclick = trackFromSelection;
+    document.addEventListener('editor-notice', (e) => toast(e.detail.msg, 'warn'));
     // modes / settings
     $$('input[name="mode"]').forEach(r => r.addEventListener('change', () => { $('#camoBox').hidden = radioVal('mode') !== 'camouflage'; updateNotes(); }));
     $$('input[name="quality"]').forEach(r => r.addEventListener('change', updateNotes)); $('#engineSelect').addEventListener('change', updateNotes);
@@ -707,7 +786,10 @@
     $('#useImage').onclick = () => setActive('image'); $('#useVideo').onclick = () => setActive('video');
     // jobs
     $('#startBtn').onclick = startJob; $('#cancelBtn').onclick = cancelJob; $('#retryBtn').onclick = retryJob;
-    $('#dlDelete').onclick = deleteResult;
+    $('#dlDelete').onclick = deleteResult; $('#dlMore').onclick = tryAnother;
+    $$('input[name="mode"]').forEach(r => r.addEventListener('change', () => { S.modeTouched = true; }));
+    $('#featherAuto').addEventListener('change', () => { $('#feather').disabled = $('#featherAuto').checked; });
+    $('#feather').addEventListener('input', () => { $('#featherOut').textContent = $('#feather').value; });
     $('#dlAgain').onclick = () => { if (window.showTab) window.showTab(S.active === 'video' ? 'video' : 'image'); (S.active === 'video' ? $('#video') : $('#image')).scrollIntoView({ behavior: 'smooth' }); };
     document.addEventListener('editor-reset', updateStart);
     // compare

@@ -19,6 +19,10 @@ Everything runs **inside the browser** in plain JavaScript. Nothing is uploaded,
 | Before/after slider, side-by-side, zoom, fullscreen, synced video compare | Works |
 | Image download PNG / JPG / WEBP at original size | Works |
 | Video: fixed or keyframed region, time range, audio kept, CRF-like quality | Works with limits below |
+| Five restore modes (Precision, Contextual, Texture, Camouflage, Video Consistency), each with different real parameters; edge softness slider | Works |
+| Object (click) selection, grow/shrink mask, up to 3 alternative versions of an image result | Works |
+| Automatic quality checks after every job (dimensions, readable output, protected pixels untouched, smeared/flat-fill warning; video: duration, flicker, audio) | Works. A warning means look closer, not that it failed |
+| Video: template tracking of a moving mark, scene-cut detection | Works. Tracking stops and tells you when the mark is lost |
 | Neural inpainting (camouflage options A and F), genuine video-inpainting model | **Not included.** Controls are disabled and explain why |
 
 ## Honest limits
