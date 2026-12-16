@@ -234,3 +234,4 @@ details { background: var(--panel); border: 1px solid var(--line); border-radius
 .ly-bg { grid-template-columns: 22px auto minmax(0, 1fr); }
 .sr { position: absolute; left: -9999px; }
 @media (max-width: 800px) { .ly-wrap { grid-template-columns: minmax(0, 1fr); } .ly-row { grid-template-columns: 22px auto minmax(0, 1fr); } .ly-row .btn { grid-column: auto; } }
+#lyExport .row { flex-wrap: wrap; } #lyExport .btn.lg { max-width: 100%; white-space: normal; }
