@@ -27,6 +27,7 @@ Everything runs **inside the browser** in plain JavaScript. Nothing is uploaded,
 | Video audio kept in the exported file (checked with ffprobe: audio stream present, tone level intact) | Works for WebM in Chromium. MP4 depends on the browser's recorder |
 | My Projects: save an image, its selection, settings and result on this device (IndexedDB), reopen and delete | Works. Images only. Stays in this browser, clearing site data removes it |
 | **Magic Layers** (`layers.html`): split a flat image into colour/shape layers, rebuild the hidden background, hide/rename/reorder layers, fold a layer into the background, export OpenRaster (.ora) and a ZIP of PNG layers; "ZIP + open Canva" downloads the ZIP and opens Canva (Canva cannot import layers from a website). Files checked with Python's zipfile and Pillow; the layers recomposite to the original exactly | Works. **Not AI:** it separates by colour, not by object, and does not read text. No PSD, SVG or PDF export |
+| Magic Layers **AI cut-out** (click an object; SlimSAM open model via Transformers.js, downloads from jsDelivr/Hugging Face on first use, then runs locally) | **Experimental, model path untested.** The click-to-layer wiring and the offline failure path are tested with a stand-in mask; I could not reach the model hosts from the build environment, so the real model has not been run |
 | Neural inpainting (camouflage options A and F), genuine video-inpainting model | **Not included.** Controls are disabled and explain why |
 
 ## Honest limits

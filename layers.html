@@ -35,7 +35,7 @@
     <label>Most layers: <b id="lyMaxOut">10</b><input type="range" id="lyMax" min="2" max="24" value="10"></label>
     <label>Ignore pieces smaller than: <b id="lyMinOut">0.4%</b><input type="range" id="lyMin" min="1" max="50" value="4"></label>
   </div>
-  <div class="row gap"><button class="btn primary lg" id="lyGo" type="button">✂ Split into layers</button><span class="muted small" id="lyStatus" role="status" aria-live="polite"></span></div>
+  <div class="row gap"><button class="btn primary lg" id="lyGo" type="button">✂ Split into layers</button><button class="btn lg" id="lyAi" type="button" aria-pressed="false" title="Experimental: downloads a small open AI model the first time">✨ AI cut-out (click an object)</button><span class="muted small" id="lyStatus" role="status" aria-live="polite"></span></div>
   <div id="lyToast" class="notice" role="status" hidden></div>
   <div class="ly-wrap">
     <div>
@@ -53,7 +53,7 @@
     <div class="row gap"><button class="btn primary lg" id="lyOra" type="button">⬇ OpenRaster (.ora)</button><button class="btn lg" id="lyZip" type="button">⬇ ZIP of PNG layers</button><button class="btn lg" id="lyCanva" type="button">ZIP + open Canva</button></div>
     <p class="small muted">.ora opens in Krita, GIMP, MyPaint and Photopea. Canva cannot import layered files from a website, so “ZIP + open Canva” downloads the PNGs and opens Canva so you can upload and stack them. Every PNG is the same size as the canvas. Hidden layers stay in the .ora but are marked hidden.</p>
   </div>
-  <details class="small"><summary>What this can and cannot do</summary><p class="muted">It separates areas by <b>colour and shape</b>, not by meaning, so it will not find “the person” or “the car” in a photo. It does not read text. The hidden background is rebuilt with classical inpainting (no AI model), so it is a smooth guess. PSD, SVG and PDF export are not included. Images over 1600px on the long side are shrunk first.</p></details>
+  <details class="small"><summary>What this can and cannot do</summary><p class="muted">It separates areas by <b>colour and shape</b>, not by meaning, so it will not find “the person” or “the car” in a photo. It does not read text. The optional <b>AI cut-out</b> uses a small open model (SlimSAM) that downloads from the internet the first time; it is experimental, and works only when your browser can reach that download. The hidden background is rebuilt with classical inpainting (no AI model), so it is a smooth guess. PSD, SVG and PDF export are not included. Images over 1600px on the long side are shrunk first.</p></details>
 </div></section>
 </main>
 <footer class="footer">

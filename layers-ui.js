@@ -68,7 +68,37 @@
       if (kind === 'canva') { window.open('https://www.canva.com/', '_blank', 'noopener'); toast('ZIP downloaded. In Canva: Uploads → upload all PNGs, add the background first, then each layer at the top-left corner.'); } else toast('Download started.'); }
     catch (e) { toast(e.message || 'Export failed.', true); } finally { setBusy(false, 'Done.'); }
   }
+  /* ---- optional AI cut-out: click an object, a small open model (SlimSAM, Apache-2.0) outlines it.
+     The model and its runtime download from public CDNs on first use only; the image itself never leaves the browser. */
+  const AI = { lib: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.0', model: 'Xenova/slimsam-77-uniform', ready: null };
+  async function aiMask(x, y) {
+    if (window.__samProvider) return window.__samProvider(x, y, S.w, S.h); // test hook
+    if (!AI.ready) AI.ready = (async () => { const T = await import(AI.lib); return { T, model: await T.SamModel.from_pretrained(AI.model), proc: await T.AutoProcessor.from_pretrained(AI.model) }; })();
+    let m; try { m = await AI.ready; } catch (e) { AI.ready = null; throw new Error('The AI model could not be loaded (needs internet the first time, and a browser with WebAssembly). The colour-based splitter still works.'); }
+    const cv = document.createElement('canvas'); cv.width = S.w; cv.height = S.h; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(S.rgba), S.w, S.h), 0, 0);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png')), url = URL.createObjectURL(blob);
+    try {
+      const image = await m.T.RawImage.read(url), inputs = await m.proc(image, { input_points: [[[x, y]]] }), emb = await m.model.get_image_embeddings(inputs);
+      const out = await m.model({ ...emb, input_points: inputs.input_points, input_labels: inputs.input_labels }); // SlimSAM returns 3 candidate masks
+      const masks = await m.proc.post_process_masks(out.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes), t = masks[0], scores = Array.from(out.iou_scores.data);
+      const hw = S.w * S.h; if (!t || t.dims[t.dims.length - 1] * t.dims[t.dims.length - 2] !== hw) throw new Error('The AI model returned a mask of an unexpected size.');
+      let best = 0; for (let i = 1; i < scores.length; i++) if (scores[i] > scores[best]) best = i; const o = new Uint8Array(hw), d = t.data; for (let i = 0; i < hw; i++) o[i] = d[best * hw + i] ? 1 : 0; return o;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function aiCut(ev) {
+    if (!S.ai || !S.res || S.busy) return; const cv = $('#lyCanvas'), r = cv.getBoundingClientRect(), x = Math.round((ev.clientX - r.left) / r.width * S.w), y = Math.round((ev.clientY - r.top) / r.height * S.h);
+    setBusy(true, AI.ready || window.__samProvider ? 'AI is outlining the object…' : 'Downloading the AI model (tens of MB, first time only)…'); await tick();
+    try {
+      const mask = await aiMask(x, y); let n = 0; for (let i = 0; i < mask.length; i++) n += mask[i]; const f = n / mask.length;
+      if (f < 0.0005 || f > 0.7) throw new Error(f < 0.0005 ? 'The AI found nothing at that spot. Click on the middle of an object.' : 'The AI selected most of the picture. Click a smaller object.');
+      const id = S.seg.regions.length + 1; let c = [0, 0, 0], x0 = S.w, y0 = S.h, x1 = -1, y1 = -1; for (let i = 0; i < mask.length; i++) if (mask[i]) { S.seg.map[i] = id; const o = i * 4, px = i % S.w, py = (i - px) / S.w; c[0] += S.rgba[o]; c[1] += S.rgba[o + 1]; c[2] += S.rgba[o + 2]; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
+      S.seg.regions.push({ id, area: n, color: c.map(v => Math.round(v / n)), bbox: [x0, y0, x1 - x0 + 1, y1 - y0 + 1] }); S.bgIds = S.bgIds.filter(b => b !== id); S.aiCount = (S.aiCount || 0) + 1; await rebuild();
+      const l = S.res.layers.find(q => q.id === id); if (l) { l.name = 'AI cut-out ' + S.aiCount; renderList(); } toast('Object cut out into its own layer.');
+    } catch (e) { toast(e.message || 'AI cut-out failed.', true); } finally { setBusy(false, 'Done.'); }
+  }
   function init() {
+    $('#lyAi').onclick = () => { S.ai = !S.ai; $('#lyAi').setAttribute('aria-pressed', String(S.ai)); $('#lyAi').classList.toggle('primary', S.ai); $('#lyCanvas').style.cursor = S.ai ? 'crosshair' : ''; if (S.ai) toast('Click an object in the preview.'); };
+    $('#lyCanvas').addEventListener('click', aiCut);
     const drop = $('#lyDrop'), inp = $('#lyFile');
     inp.onchange = () => inp.files[0] && loadFile(inp.files[0]); ['dragover', 'dragenter'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('drag'); }));
     drop.addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (f) loadFile(f); });
