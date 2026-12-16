@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const path = require('path'), fs = require('fs');
 (async () => {
   const b = await chromium.launch(); let bad = 0; const root = path.resolve(__dirname, '..');
-  for (const pg of ['index.html', 'about.html', 'app.html', 'projects.html']) for (const w of [375, 1280]) {
+  for (const pg of ['index.html', 'about.html', 'app.html', 'projects.html', 'layers.html']) for (const w of [375, 1280]) {
     const p = await b.newPage({ viewport: { width: w, height: 800 } }), errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
     await p.goto('file://' + path.join(root, pg)); await p.waitForTimeout(400);
     const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);

@@ -26,6 +26,7 @@ Everything runs **inside the browser** in plain JavaScript. Nothing is uploaded,
 | TIFF files (raw, LZW, Deflate, PackBits, RGB/RGBA/grey/palette, 8/16-bit) decoded by a built-in decoder, checked pixel-for-pixel against Pillow | Works. Tiled, CMYK and JPEG-in-TIFF files give a clear error |
 | Video audio kept in the exported file (checked with ffprobe: audio stream present, tone level intact) | Works for WebM in Chromium. MP4 depends on the browser's recorder |
 | My Projects: save an image, its selection, settings and result on this device (IndexedDB), reopen and delete | Works. Images only. Stays in this browser, clearing site data removes it |
+| **Magic Layers** (`layers.html`): split a flat image into colour/shape layers, rebuild the hidden background, hide/rename/reorder layers, fold a layer into the background, export OpenRaster (.ora) and a ZIP of PNG layers; "ZIP + open Canva" downloads the ZIP and opens Canva (Canva cannot import layers from a website). Files checked with Python's zipfile and Pillow; the layers recomposite to the original exactly | Works. **Not AI:** it separates by colour, not by object, and does not read text. No PSD, SVG or PDF export |
 | Neural inpainting (camouflage options A and F), genuine video-inpainting model | **Not included.** Controls are disabled and explain why |
 
 ## Honest limits

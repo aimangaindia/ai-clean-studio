@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Magic Layers · AI Clean Studio</title>
+<meta name="description" content="Split a flat image into editable layers and export OpenRaster or a ZIP of transparent PNGs. Runs in your browser.">
+<meta name="theme-color" content="#05060a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232f7bff'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M9 22 L16 8 L23 22 M12 17h8' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="app">
+<header class="nav" id="top">
+  <div class="wrap nav-in">
+    <a class="brand" href="index.html" aria-label="AI Clean Studio home"><span class="logo" aria-hidden="true"></span><span>AI CLEAN <b>STUDIO</b></span></a>
+    <button class="icon-btn nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navLinks" aria-label="Menu">☰</button>
+    <nav id="navLinks" class="links" aria-label="Pages">
+      <a href="index.html">Home</a><a href="app.html">Remove watermark</a><a href="layers.html" aria-current="page">Magic Layers</a><a href="projects.html">My Projects</a><a href="about.html#how">How it works</a><a href="about.html#privacy">Privacy</a><a href="about.html#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+<main>
+<section class="wrap app-head"><h1>Magic Layers</h1>
+<p class="muted">Turn a flat picture into separate layers you can edit elsewhere. Works in your browser; nothing is uploaded. Best on logos, posters, graphics and screenshots.</p></section>
+<section class="wrap"><div class="card glass">
+  <div class="drop" id="lyDrop" tabindex="0" role="button" aria-label="Choose an image" onclick="document.getElementById('lyFile').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
+    <strong>Drop an image here or click to browse</strong><p class="muted small">JPG · PNG · WEBP · BMP · TIFF — up to 25 MB</p>
+  </div>
+  <input type="file" id="lyFile" accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*" hidden>
+  <p class="small muted" id="lyInfo"></p>
+</div></section>
+<section class="wrap" id="lyWork" hidden><div class="card glass">
+  <div class="grid-fields">
+    <label>Colours to look for: <b id="lyColorsOut">6</b><input type="range" id="lyColors" min="2" max="16" value="6"></label>
+    <label>Most layers: <b id="lyMaxOut">10</b><input type="range" id="lyMax" min="2" max="24" value="10"></label>
+    <label>Ignore pieces smaller than: <b id="lyMinOut">0.4%</b><input type="range" id="lyMin" min="1" max="50" value="4"></label>
+  </div>
+  <div class="row gap"><button class="btn primary lg" id="lyGo" type="button">✂ Split into layers</button><span class="muted small" id="lyStatus" role="status" aria-live="polite"></span></div>
+  <div id="lyToast" class="notice" role="status" hidden></div>
+  <div class="ly-wrap">
+    <div>
+      <fieldset class="row gap small"><legend class="sr">View</legend>
+        <label><input type="radio" name="lyView" value="layered" checked> Layered result</label><label><input type="radio" name="lyView" value="orig"> Original</label><label><input type="radio" name="lyView" value="bg"> Rebuilt background only</label></fieldset>
+      <canvas id="lyCanvas" class="ly-canvas" aria-label="Preview"></canvas>
+    </div>
+    <div>
+      <h2 class="h3">Layers</h2><p class="small muted">Top of the list is in front. Untick to hide. “Make background” folds a layer into the background.</p>
+      <ul id="lyList" class="ly-list"></ul><p class="small muted" id="lyNote"></p>
+    </div>
+  </div>
+  <div id="lyExport" hidden>
+    <h2 class="h3">Export</h2>
+    <div class="row gap"><button class="btn primary lg" id="lyOra" type="button">⬇ OpenRaster (.ora)</button><button class="btn lg" id="lyZip" type="button">⬇ ZIP of PNG layers</button><button class="btn lg" id="lyCanva" type="button">ZIP + open Canva</button></div>
+    <p class="small muted">.ora opens in Krita, GIMP, MyPaint and Photopea. Canva cannot import layered files from a website, so “ZIP + open Canva” downloads the PNGs and opens Canva so you can upload and stack them. Every PNG is the same size as the canvas. Hidden layers stay in the .ora but are marked hidden.</p>
+  </div>
+  <details class="small"><summary>What this can and cannot do</summary><p class="muted">It separates areas by <b>colour and shape</b>, not by meaning, so it will not find “the person” or “the car” in a photo. It does not read text. The hidden background is rebuilt with classical inpainting (no AI model), so it is a smooth guess. PSD, SVG and PDF export are not included. Images over 1600px on the long side are shrunk first.</p></details>
+</div></section>
+</main>
+<footer class="footer">
+  <div class="wrap row between wrap-row">
+    <span><b>AI CLEAN STUDIO</b> · Remove. Restore. Reimagine.</span>
+    <span class="small muted">Results vary. Use only on content you are authorised to edit.</span>
+  </div>
+</footer>
+<script src="nav.js"></script><script src="tiff.js"></script><script src="engine.js"></script><script src="layers.js"></script><script src="layers-ui.js"></script>
+</body></html>
