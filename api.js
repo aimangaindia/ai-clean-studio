@@ -103,7 +103,12 @@
     const fmt = await checkFile(file, 'image'); onProgress && onProgress(0.2);
     let bmp;
     try { bmp = await createImageBitmap(file); }
-    catch (_) { throw new ApiError(fmt === 'tiff' ? 'This browser cannot decode TIFF files. Convert the image to PNG or JPG first.' : 'The image could not be decoded. It may be corrupt or truncated.', 'corrupt_media', 422); }
+    catch (_) {
+      if (fmt !== 'tiff') throw new ApiError('The image could not be decoded. It may be corrupt or truncated.', 'corrupt_media', 422);
+      if (!window.TiffDecoder) throw new ApiError('This browser cannot decode TIFF files. Convert the image to PNG or JPG first.', 'corrupt_media', 422);
+      try { const t = await window.TiffDecoder.decode(await file.arrayBuffer()); bmp = await createImageBitmap(new ImageData(t.data, t.width, t.height)); }
+      catch (e) { throw new ApiError(e && e.name === 'Error' && e.message && e.constructor.name === 'TiffError' ? e.message : 'The TIFF could not be decoded. It may be corrupt, or use a feature this browser decoder lacks. Convert it to PNG or JPG first.', 'corrupt_media', 422); }
+    }
     const w = bmp.width, h = bmp.height;
     if (w * h > LIMITS.max_image_megapixels * 1e6) { bmp.close(); throw new ApiError(`Image is ${w}×${h}; the limit is ${LIMITS.max_image_megapixels} megapixels.`, 'image_too_large', 413); }
     const s = Math.min(1, 2560 / Math.max(w, h)), pc = canvasOf(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))), pctx = pc.getContext('2d', { willReadFrequently: true });
@@ -510,6 +515,7 @@
 
   window.API = {
     ApiError, base: '', edition: 'browser',
+    originalFile: (id) => getMedia(id, 'image').file,
     capabilities, uploadImage, uploadVideo, detectImage, detectVideo, extractFrames, trackRegion, processImage, processVideo, pollJob, download,
     job: async (id) => pub(getJob(id)),
     cancelJob: async (id) => { const j = getJob(id); if (ACTIVE.includes(j.status)) { j.cancel = true; j.abortCurrent && j.abortCurrent(CANCEL); } return pub(j); },

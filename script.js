@@ -308,6 +308,13 @@
       if (!blob) throw new Error('Could not encode the selection.');
       return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
     }
+    /* put a saved selection (white = restore) back on the editor */
+    async loadMask(blob) {
+      const bmp = await createImageBitmap(blob), t = document.createElement('canvas'); t.width = this.w; t.height = this.h; const x = t.getContext('2d', { willReadFrequently: true });
+      x.drawImage(bmp, 0, 0, this.w, this.h); bmp.close(); const d = x.getImageData(0, 0, this.w, this.h), p = d.data;
+      for (let i = 0; i < p.length; i += 4) { const on = p[i] > 127; p[i] = 255; p[i + 1] = 45; p[i + 2] = 149; p[i + 3] = on ? 255 : 0; }
+      const snap = this._snap(); this.mctx.putImageData(d, 0, 0); this._push(snap); this._draw();
+    }
     get selected() { return this.stats.count > 0; }
   }
 
@@ -692,6 +699,32 @@
       bar.append(el('button', { class: 'btn sm' + (i === S.sel ? ' primary' : ''), type: 'button', 'aria-pressed': String(i === S.sel), text: `Version ${i + 1} ${bad ? '⚠' : '✓'}`, onclick: () => { S.sel = i; showResult(v.job); } })); });
     more.hidden = !img || S.versions.length >= 3; more.textContent = `🔁 Try another version (${S.versions.length}/3 made)`;
   }
+  /* ---- My Projects (this device only) */
+  async function saveProject(withResult) {
+    const info = S.image.info; if (!info) { toast('Add an image first.', 'warn'); return; }
+    if (!window.Projects) { toast('Saving is not available in this browser.', 'bad'); return; }
+    const btn = $(withResult ? '#dlSave' : '#imgSave'); btn.disabled = true;
+    try {
+      const ed = S.image.editor, rec = { id: S.projectId, created: S.projectCreated, name: S.projectName || info.name.replace(/\.[^.]+$/, ''), original: API.originalFile(info.media_id), originalName: info.name, width: info.width, height: info.height,
+        params: { mode: radioVal('mode'), quality: radioVal('quality'), feather: $('#featherAuto').checked ? null : +$('#feather').value } };
+      if (ed.selected) { const b64 = await ed.maskBase64(); rec.mask = new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: 'image/png' }); }
+      if (S.versions.length && S.versions[S.sel] && S.versions[S.sel].job.kind === 'image') { const j = S.versions[S.sel].job, fmt = (j.detail || {}).output_format || 'png'; rec.result = await (await fetch(API.resultUrl(j.job_id))).blob(); rec.resultFmt = fmt; const v = (j.detail || {}).verification; rec.verified = v ? v.ok : null; }
+      const id = await Projects.save(rec); S.projectId = id; S.projectCreated = rec.created || Date.now(); S.projectName = rec.name;
+      toast('Saved to My Projects on this device.', 'ok', { action: { label: 'Open My Projects', fn: () => { location.href = 'projects.html'; } } });
+    } catch (e) { toast(e.message || 'Could not save the project.', 'bad'); } finally { btn.disabled = false; }
+  }
+  async function openSavedProject() {
+    const id = new URLSearchParams(location.search).get('project'); if (!id || !window.Projects) return;
+    try {
+      const p = await Projects.get(id); if (!p) { toast('That project was not found on this device.', 'bad'); return; }
+      S.projectId = p.id; S.projectCreated = p.created; S.projectName = p.name;
+      await handleUpload('image', new File([p.original], p.originalName || 'image', { type: p.original.type }));
+      if (!S.image.info) return;
+      if (p.params) { const r = (n, v) => { const e = document.querySelector(`input[name="${n}"][value="${v}"]`); if (e && !e.disabled) e.checked = true; }; r('mode', p.params.mode); r('quality', p.params.quality); if (p.params.feather != null) { $('#featherAuto').checked = false; $('#feather').disabled = false; $('#feather').value = p.params.feather; $('#featherOut').textContent = p.params.feather; } updateNotes(); }
+      if (p.mask) await S.image.editor.loadMask(p.mask);
+      updateStart(); toast(`Opened “${p.name}”. ${p.result ? 'Press Start to process again; the saved result is not shown until you do.' : 'Your selection is back.'}`, 'ok');
+    } catch (e) { toast(e.message || 'Could not open the project.', 'bad'); }
+  }
   async function tryAnother() {
     if (!S.lastBody || !S.versions.length || S.versions.length >= 3 || S.versions[0].job.kind !== 'image') return;
     const body = { ...S.lastBody, variant: S.versions.length + 1, avoid_method: (S.versions[0].job.detail || {}).method };
@@ -787,6 +820,7 @@
     // jobs
     $('#startBtn').onclick = startJob; $('#cancelBtn').onclick = cancelJob; $('#retryBtn').onclick = retryJob;
     $('#dlDelete').onclick = deleteResult; $('#dlMore').onclick = tryAnother;
+    $('#imgSave').onclick = () => saveProject(); $('#dlSave').onclick = () => saveProject(true); openSavedProject();
     $$('input[name="mode"]').forEach(r => r.addEventListener('change', () => { S.modeTouched = true; }));
     $('#featherAuto').addEventListener('change', () => { $('#feather').disabled = $('#featherAuto').checked; });
     $('#feather').addEventListener('input', () => { $('#featherOut').textContent = $('#feather').value; });

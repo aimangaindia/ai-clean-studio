@@ -218,3 +218,7 @@ details { background: var(--panel); border: 1px solid var(--line); border-radius
 .checks .ok .ico { color: var(--ok); } .checks .bad .ico { color: var(--warn); }
 .verify h3 { margin-bottom: .3em; }
 #featherOut { font-weight: 700; }
+
+/* My Projects */
+.proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 16px; margin-top: 16px; }
+.proj-grid .card h3 { margin: 10px 0 4px; font-size: 1rem; }

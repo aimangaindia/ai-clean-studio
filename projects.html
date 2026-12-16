@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Projects · AI Clean Studio</title>
+<meta name="description" content="Projects saved on this device.">
+<meta name="theme-color" content="#05060a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232f7bff'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M9 22 L16 8 L23 22 M12 17h8' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="app">
+<header class="nav" id="top">
+  <div class="wrap nav-in">
+    <a class="brand" href="index.html" aria-label="AI Clean Studio home"><span class="logo" aria-hidden="true"></span><span>AI CLEAN <b>STUDIO</b></span></a>
+    <button class="icon-btn nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navLinks" aria-label="Menu">☰</button>
+    <nav id="navLinks" class="links" aria-label="Pages">
+      <a href="index.html">Home</a><a href="app.html">Remove watermark</a><a href="projects.html" aria-current="page">My Projects</a><a href="about.html#how">How it works</a><a href="about.html#privacy">Privacy</a><a href="about.html#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+<main class="section wrap"><div>
+<h1>My Projects</h1>
+<p class="muted">Saved <strong>on this device only</strong>, in this browser. Nothing is uploaded. Clearing site data or using another browser or device removes them. Image projects only.</p>
+<p id="pNote" class="muted" hidden></p>
+<div id="pList" class="proj-grid" aria-live="polite"></div>
+<p id="pEmpty" class="muted" hidden>No saved projects yet. Open <a href="app.html">the tool</a>, add an image, and press “Save project”.</p>
+</div></main>
+<footer class="footer">
+  <div class="wrap row between wrap-row">
+    <span><b>AI CLEAN STUDIO</b> · Remove. Restore. Reimagine.</span>
+    <span class="small muted">Results vary. Use only on content you are authorised to edit.</span>
+  </div>
+</footer>
+<script src="nav.js"></script><script src="projects.js"></script>
+<script>
+(function () {
+  const $ = s => document.querySelector(s), list = $('#pList'); const fmt = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  function card(p) {
+    const c = document.createElement('article'); c.className = 'card glass';
+    const img = document.createElement('img'); img.alt = ''; img.style.cssText = 'width:100%;height:160px;object-fit:cover;border-radius:10px'; img.src = URL.createObjectURL(p.thumb); c.append(img);
+    const h = document.createElement('h3'); h.textContent = p.name; h.style.wordBreak = 'break-word'; c.append(h);
+    const m = document.createElement('p'); m.className = 'muted small'; m.textContent = `${p.width}×${p.height} · ${fmt(p.size)} · ${new Date(p.updated).toLocaleString()} · ${p.hasResult ? 'result saved' + (p.verified === false ? ' (had a quality warning)' : '') : 'not processed yet'}`; c.append(m);
+    const row = document.createElement('div'); row.className = 'row gap';
+    const open = document.createElement('a'); open.className = 'btn primary'; open.href = '/app?project=' + p.id; open.textContent = 'Open';
+    const ren = document.createElement('button'); ren.className = 'btn'; ren.type = 'button'; ren.textContent = 'Rename'; ren.onclick = async () => { const n = prompt('Project name', p.name); if (n && n.trim()) { try { await Projects.rename(p.id, n.trim().slice(0, 80)); load(); } catch (e) { note(e.message); } } };
+    const del = document.createElement('button'); del.className = 'btn danger ghost'; del.type = 'button'; del.textContent = 'Delete'; del.onclick = async () => { if (confirm(`Delete “${p.name}” from this device?`)) { try { await Projects.remove(p.id); load(); } catch (e) { note(e.message); } } };
+    row.append(open, ren, del); c.append(row); return c;
+  }
+  function note(t) { const n = $('#pNote'); n.textContent = t; n.hidden = !t; }
+  async function load() { list.textContent = ''; try { const ps = await Projects.list(); ps.forEach(p => list.append(card(p))); $('#pEmpty').hidden = ps.length > 0; note(''); } catch (e) { note(e.message); } }
+  load();
+})();
+</script></body></html>

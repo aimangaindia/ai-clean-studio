@@ -23,6 +23,9 @@ Everything runs **inside the browser** in plain JavaScript. Nothing is uploaded,
 | Object (click) selection, grow/shrink mask, up to 3 alternative versions of an image result | Works |
 | Automatic quality checks after every job (dimensions, readable output, protected pixels untouched, smeared/flat-fill warning; video: duration, flicker, audio) | Works. A warning means look closer, not that it failed |
 | Video: template tracking of a moving mark, scene-cut detection | Works. Tracking stops and tells you when the mark is lost |
+| TIFF files (raw, LZW, Deflate, PackBits, RGB/RGBA/grey/palette, 8/16-bit) decoded by a built-in decoder, checked pixel-for-pixel against Pillow | Works. Tiled, CMYK and JPEG-in-TIFF files give a clear error |
+| Video audio kept in the exported file (checked with ffprobe: audio stream present, tone level intact) | Works for WebM in Chromium. MP4 depends on the browser's recorder |
+| My Projects: save an image, its selection, settings and result on this device (IndexedDB), reopen and delete | Works. Images only. Stays in this browser, clearing site data removes it |
 | Neural inpainting (camouflage options A and F), genuine video-inpainting model | **Not included.** Controls are disabled and explain why |
 
 ## Honest limits
