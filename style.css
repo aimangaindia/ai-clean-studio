@@ -237,3 +237,5 @@ details { background: var(--panel); border: 1px solid var(--line); border-radius
 #lyExport .row { flex-wrap: wrap; } #lyExport .btn.lg { max-width: 100%; white-space: normal; }
 .ly-row.sel { outline: 2px solid #ff2d95; } .ly-row { cursor: pointer; }
 .ly-xf { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; } .ly-xf label { display: grid; gap: 4px; font-size: .88rem; } .ly-canvas { touch-action: none; }
+#lyWork > .card > .row.gap, #lyWork .row.gap { flex-wrap: wrap; } #lyStatus { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+.ly-xf .row { flex-wrap: wrap; }
