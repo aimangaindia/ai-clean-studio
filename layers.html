@@ -35,7 +35,7 @@
     <label>Most layers: <b id="lyMaxOut">10</b><input type="range" id="lyMax" min="2" max="24" value="10"></label>
     <label>Ignore pieces smaller than: <b id="lyMinOut">0.4%</b><input type="range" id="lyMin" min="1" max="50" value="4"></label>
   </div>
-  <div class="row gap"><button class="btn primary lg" id="lyGo" type="button">✂ Split into layers</button><button class="btn lg" id="lyAi" type="button" aria-pressed="false" title="Experimental: downloads a small open AI model the first time">✨ AI cut-out (click an object)</button><span class="muted small" id="lyStatus" role="status" aria-live="polite"></span></div>
+  <div class="row gap"><button class="btn primary lg" id="lyGo" type="button">✂ Split into layers</button><button class="btn lg" id="lyAi" type="button" aria-pressed="false" title="Experimental: downloads a small open AI model the first time">✨ AI cut-out (click an object)</button><button class="btn lg" id="lyText" type="button" title="Experimental: downloads a small open text reader the first time">🔤 Find text</button><span class="muted small" id="lyStatus" role="status" aria-live="polite"></span></div>
   <div id="lyToast" class="notice" role="status" hidden></div>
   <div class="ly-wrap">
     <div>
@@ -46,14 +46,20 @@
     <div>
       <h2 class="h3">Layers</h2><p class="small muted">Top of the list is in front. Untick to hide. “Make background” folds a layer into the background.</p>
       <ul id="lyList" class="ly-list"></ul><p class="small muted" id="lyNote"></p>
+      <div id="lyXf" class="ly-xf" hidden><h3 class="h3">Move / resize: <span id="lyXfName"></span></h3>
+        <p class="small muted">Drag the layer on the preview, or use the sliders. The rebuilt background shows where it used to be.</p>
+        <label>Left / right: <b id="lyDxOut">0</b> px<input type="range" id="lyDx" min="-1600" max="1600" value="0"></label>
+        <label>Up / down: <b id="lyDyOut">0</b> px<input type="range" id="lyDy" min="-1600" max="1600" value="0"></label>
+        <label>Size: <b id="lyScaleOut">100%</b><input type="range" id="lyScale" min="10" max="400" value="100"></label>
+        <div class="row gap"><button class="btn sm" id="lyXfReset" type="button">Reset this layer</button><button class="btn sm" id="lySplit" type="button" title="Run the colour splitter again inside this layer">✂ Split this layer further</button></div></div>
     </div>
   </div>
   <div id="lyExport" hidden>
     <h2 class="h3">Export</h2>
-    <div class="row gap"><button class="btn primary lg" id="lyOra" type="button">⬇ OpenRaster (.ora)</button><button class="btn lg" id="lyZip" type="button">⬇ ZIP of PNG layers</button><button class="btn lg" id="lyCanva" type="button">ZIP + open Canva</button></div>
-    <p class="small muted">.ora opens in Krita, GIMP, MyPaint and Photopea. Canva cannot import layered files from a website, so “ZIP + open Canva” downloads the PNGs and opens Canva so you can upload and stack them. Every PNG is the same size as the canvas. Hidden layers stay in the .ora but are marked hidden.</p>
+    <div class="row gap"><button class="btn primary lg" id="lyPsd" type="button">⬇ Photoshop (.psd)</button><button class="btn lg" id="lyOra" type="button">⬇ OpenRaster (.ora)</button><button class="btn lg" id="lySvg" type="button">⬇ SVG</button><button class="btn lg" id="lyPdf" type="button">⬇ PDF</button><button class="btn lg" id="lyJson" type="button">⬇ Scene JSON</button><button class="btn lg" id="lyZip" type="button">⬇ ZIP of PNG layers</button><button class="btn lg" id="lyCanva" type="button">ZIP + open Canva</button></div>
+    <p class="small muted">.psd opens in Photoshop, Photopea, GIMP and Krita; .ora in Krita, GIMP and Photopea; the PDF keeps each layer as a toggleable layer in viewers that support them; the SVG embeds each layer as an image. Canva cannot import layered files from a website, so “ZIP + open Canva” downloads the PNGs and opens Canva so you can upload and stack them. Every PNG is the same size as the canvas. Hidden layers stay in the .ora but are marked hidden.</p>
   </div>
-  <details class="small"><summary>What this can and cannot do</summary><p class="muted">It separates areas by <b>colour and shape</b>, not by meaning, so it will not find “the person” or “the car” in a photo. It does not read text. The optional <b>AI cut-out</b> uses a small open model (SlimSAM) that downloads from the internet the first time; it is experimental, and works only when your browser can reach that download. The hidden background is rebuilt with classical inpainting (no AI model), so it is a smooth guess. PSD, SVG and PDF export are not included. Images over 1600px on the long side are shrunk first.</p></details>
+  <details class="small"><summary>What this can and cannot do</summary><p class="muted">“Split into layers” separates areas by <b>colour and shape</b>, not by meaning, so on a photo it will not find “the person” by itself. For that, use <b>AI cut-out</b> (click an object) and <b>Find text</b>. Those two use small open models (SlimSAM and Tesseract) that download to your browser the first time, so they need internet and a modern browser; if they cannot load you get a clear message and the colour splitter keeps working. They were not run against the real models in my build environment (no internet there), so treat them as experimental. Tesseract reads clear horizontal English text only. The hidden background is rebuilt with classical inpainting (no generative model), so under large layers it is a smooth guess. Images over 3200px on the long side are shrunk first.</p></details>
 </div></section>
 </main>
 <footer class="footer">
