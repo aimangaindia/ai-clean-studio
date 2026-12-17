@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ai-clean-studio.vercel.app/sitemap.xml
